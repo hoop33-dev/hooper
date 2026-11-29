@@ -7,6 +7,11 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY")!;
 const FROM_EMAIL =
   Deno.env.get("RESEND_FROM_EMAIL") ?? "Hooper <noreply@mail.hooper.app>";
+// Only the billing site's sign-up triggers this email, so its links go back
+// there (a hooper:// deep link is dead on desktop and stripped by Gmail).
+const BILLING_APP_URL = (
+  Deno.env.get("BILLING_APP_URL") ?? "https://billing.hoop33.co.nz"
+).replace(/\/+$/, "");
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -126,10 +131,10 @@ function accountExistsHtml(rawEmail: string): string {
           <p style="margin:0;font-size:15px;line-height:1.6;color:#5A5152;">Someone tried to create a new Hooper account using <strong style="color:#231F20;">${email}</strong>. That email is already connected to an existing account &mdash; that's you!</p>
         </td></tr>
         <tr><td style="padding:24px 36px 8px 36px;text-align:center;">
-          <a href="hooper://login" class="button-link">Sign in to Hooper</a>
+          <a href="${BILLING_APP_URL}/signin" class="button-link">Sign in to Hooper</a>
         </td></tr>
         <tr><td style="padding:16px 36px 28px 36px;">
-          <p style="margin:0;font-size:15px;line-height:1.6;color:#5A5152;">Forgot your password? You can reset it from the sign-in screen. If this wasn't you, you can safely ignore this email.</p>
+          <p style="margin:0;font-size:15px;line-height:1.6;color:#5A5152;">Forgot your password? <a href="${BILLING_APP_URL}/reset">Reset it here</a>. If this wasn't you, you can safely ignore this email.</p>
         </td></tr>
         <tr><td style="background-color:#F2EEE8;border-top:1px solid #E7E1DA;padding:22px 36px 26px 36px;">
           <p style="margin:0;font-size:11px;line-height:1.7;color:#8A8082;">Hooper Performance Ltd &middot; Sent to ${email} because someone attempted to register with this address.</p>

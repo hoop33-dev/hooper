@@ -1,0 +1,42 @@
+name: Migrate Production DB
+
+# Applies pending supabase/migrations to the production database whenever
+# migrations land on main. Run it manually (from main) to bootstrap a fresh
+# production project or to retry a failed push.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "supabase/migrations/**"
+  workflow_dispatch:
+
+# Never cancel a migration part-way through; queue the next one instead.
+concurrency:
+  group: migrate-production-db
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    name: Push migrations to production DB
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      # Use the Supabase *session pooler* connection string here: GitHub
+      # runners are IPv4-only and the direct db.<ref>.supabase.co host is not.
+      SUPABASE_DB_CONNECTION_STRING: ${{ secrets.SUPABASE_DB_CONNECTION_STRING }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Pending migrations (dry run)
+        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING" --dry-run
+
+      # No seed: production starts empty of test data.
+      - name: Push migrations
+        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING"

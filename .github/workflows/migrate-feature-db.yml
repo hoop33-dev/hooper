@@ -27,7 +27,8 @@ jobs:
           version: latest
 
       - name: Push migrations to feature DB
-        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING"
+        # --yes: CLI 3.x refuses hosted changes without it in CI.
+        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING" --yes
 
       # - name: Seed feature DB
       #   run: psql -v ON_ERROR_STOP=1 "$SUPABASE_DB_CONNECTION_STRING" -f supabase/seed.sql

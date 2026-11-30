@@ -97,9 +97,13 @@ export async function createChild(
   return { ok: true, data: res.data.child };
 }
 
+/** Saves a child's profile and, when given, their photo URL.
+ * (update-child-profile ignores an empty avatarUrl, so a photo can be
+ * replaced but not cleared from here.) */
 export async function updateChild(
   child: MyChild,
   fields: ChildFields,
+  avatarUrl?: string,
 ): Promise<{ ok: true } | { ok: false; error: ChildFieldError }> {
   const res = await invokeFunction<object>("update-child-profile", {
     childProfileId: child.profile_id,
@@ -110,6 +114,7 @@ export async function updateChild(
     // update-child-profile overwrites region_id with whatever it's sent,
     // so always pass the current one back.
     regionId: child.region_id,
+    ...(avatarUrl ? { avatarUrl } : {}),
   });
   if (!res.ok) {
     const field = fieldOf(res.field);
@@ -132,26 +137,6 @@ export async function setChildPassword(
   const res = await invokeFunction<object>("set-child-password", {
     childProfileId,
     password,
-  });
-  return res.ok ? ok(undefined) : err(res.error);
-}
-
-/** Points a child's profile at an uploaded photo. update-child-profile
- * rewrites every field it's sent, so the current ones go back unchanged.
- * (It ignores an empty avatarUrl, so a child's photo can be replaced but not
- * cleared from here.) */
-export async function setChildAvatar(
-  child: MyChild,
-  avatarUrl: string,
-): Promise<Result<void>> {
-  const res = await invokeFunction<object>("update-child-profile", {
-    childProfileId: child.profile_id,
-    firstName: child.first_name ?? "",
-    lastName: child.last_name ?? "",
-    username: child.username,
-    dateOfBirth: child.date_of_birth,
-    regionId: child.region_id,
-    avatarUrl,
   });
   return res.ok ? ok(undefined) : err(res.error);
 }

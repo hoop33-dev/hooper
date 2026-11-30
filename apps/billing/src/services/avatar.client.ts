@@ -12,6 +12,17 @@ const EXT: Record<string, string> = {
   "image/webp": "webp",
 };
 
+/** Why `file` can't be used as a profile photo, or null if it can. */
+export function avatarFileError(file: File): string | null {
+  if (!(AVATAR_TYPES as readonly string[]).includes(file.type)) {
+    return "Choose a JPG, PNG or WebP image.";
+  }
+  if (file.size > AVATAR_MAX_BYTES) {
+    return "That image is over 5 MB. Choose a smaller one.";
+  }
+  return null;
+}
+
 /** Uploads a profile photo from the browser into `avatars/{profileId}/` and
  * returns its public URL. Runs client-side so the request carries the user's
  * session: the bucket's policies allow a profile's own folder and, for a
@@ -21,12 +32,8 @@ export async function uploadAvatar(
   profileId: string,
   file: File,
 ): Promise<Result<string>> {
-  if (!(AVATAR_TYPES as readonly string[]).includes(file.type)) {
-    return err("Choose a JPG, PNG or WebP image.");
-  }
-  if (file.size > AVATAR_MAX_BYTES) {
-    return err("That image is over 5 MB. Choose a smaller one.");
-  }
+  const invalid = avatarFileError(file);
+  if (invalid) return err(invalid);
   try {
     const supabase = createClient();
     const path = `${profileId}/${Date.now()}.${EXT[file.type]}`;

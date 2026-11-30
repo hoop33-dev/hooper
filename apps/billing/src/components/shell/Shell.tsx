@@ -12,7 +12,12 @@ import { Avatar, Title } from "@/src/components/ui/primitives";
 import { AppLink } from "@hooper/shared/next";
 import type { ReactNode } from "react";
 
-export type ShellUser = { name: string; initials: string; label: string };
+export type ShellUser = {
+  name: string;
+  initials: string;
+  label: string;
+  avatarUrl: string | null;
+};
 
 /** Light portal chrome: dark app-promo bar, dark sidebar (desktop) or bottom
  * nav (mobile), light content area. On desktop the shell is pinned to the
@@ -79,7 +84,12 @@ function Sidebar({ user, alerts }: { user: ShellUser; alerts: number }) {
       </div>
       <SidebarLinks alerts={alerts} />
       <div className="flex items-center gap-2.5 border-t border-white/[0.08] px-3.5 py-3">
-        <Avatar initials={user.initials} size={30} tone="navy" />
+        <Avatar
+          initials={user.initials}
+          imageUrl={user.avatarUrl}
+          size={30}
+          tone="navy"
+        />
         <div className="min-w-0 flex-1">
           <div className="truncate text-xs leading-[1.3] font-bold text-white">
             {user.name}

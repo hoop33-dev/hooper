@@ -19,7 +19,7 @@ export default async function PortalLayout({
   const alerts = purchases.ok
     ? outstanding(purchases.data, profile.data.id).length
     : 0;
-  const { firstName, lastName, username } = profile.data;
+  const { firstName, lastName, username, avatarUrl } = profile.data;
 
   return (
     <Shell
@@ -28,6 +28,7 @@ export default async function PortalLayout({
         name: fullName(firstName, lastName) || username || "Your account",
         initials: initials(firstName, lastName),
         label: username ? `@${username}` : "Account holder",
+        avatarUrl,
       }}>
       {children}
     </Shell>

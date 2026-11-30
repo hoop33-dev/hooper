@@ -9,6 +9,7 @@ export type MyProfile = {
   lastName: string | null;
   username: string | null;
   email: string | null;
+  avatarUrl: string | null;
 };
 
 /** The signed-in user's profile. Cached per request so layouts and pages can
@@ -21,7 +22,7 @@ export const getMyProfile = cache(async (): Promise<Result<MyProfile>> => {
 
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, first_name, last_name, username")
+    .select("id, first_name, last_name, username, avatar_url")
     .eq("auth_user_id", claims.sub)
     .single();
   if (error) return err(error.message);
@@ -32,6 +33,7 @@ export const getMyProfile = cache(async (): Promise<Result<MyProfile>> => {
     lastName: data.last_name,
     username: data.username,
     email: typeof claims.email === "string" ? claims.email : null,
+    avatarUrl: data.avatar_url,
   });
 });
 
@@ -46,6 +48,22 @@ export async function updateMyName(
   const { error } = await supabase
     .from("profiles")
     .update({ first_name: firstName, last_name: lastName })
+    .eq("id", profile.data.id);
+  if (error) return err(error.message);
+  return ok(undefined);
+}
+
+/** Points the signed-in user's profile at an uploaded photo (or clears it). */
+export async function setMyAvatar(
+  avatarUrl: string | null,
+): Promise<Result<void>> {
+  const profile = await getMyProfile();
+  if (!profile.ok) return profile;
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("profiles")
+    .update({ avatar_url: avatarUrl })
     .eq("id", profile.data.id);
   if (error) return err(error.message);
   return ok(undefined);

@@ -1,14 +1,19 @@
 "use client";
 
-import { updateChildAction } from "@/src/app/childActions";
+import {
+  setChildAvatarAction,
+  updateChildAction,
+} from "@/src/app/childActions";
 import { ChildFields } from "@/src/components/children/ChildFields";
+import { AvatarUpload } from "@/src/components/ui/AvatarUpload";
 import { Btn } from "@/src/components/ui/Btn";
 import { Card, Label } from "@/src/components/ui/primitives";
+import { initials } from "@/src/lib/format";
 import type { ChildFormFields, FieldErrors } from "@/src/lib/validation";
-import type { MyChild } from "@hooper/db";
+import type { Child } from "@/src/services/children.service";
 import { useState, useTransition, type FormEvent } from "react";
 
-export function ChildProfileForm({ child }: { child: MyChild }) {
+export function ChildProfileForm({ child }: { child: Child }) {
   const [values, setValues] = useState<ChildFormFields>({
     firstName: child.first_name ?? "",
     lastName: child.last_name ?? "",
@@ -42,6 +47,18 @@ export function ChildProfileForm({ child }: { child: MyChild }) {
   return (
     <Card>
       <Label className="mb-3.5">Profile</Label>
+      <div className="mb-4 flex items-center gap-3.5">
+        <AvatarUpload
+          profileId={child.profile_id}
+          initials={initials(child.first_name, child.last_name)}
+          imageUrl={child.avatar_url}
+          tone="orange"
+          save={(url) => setChildAvatarAction(child.profile_id, url)}
+        />
+        <div className="text-bp-text2 text-[12.5px]">
+          Their photo in the Hooper app. JPG, PNG or WebP, up to 5 MB.
+        </div>
+      </div>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <ChildFields
           values={values}

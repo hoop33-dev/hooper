@@ -1,12 +1,17 @@
 "use client";
 
+import { AvatarUpload } from "@/src/components/ui/AvatarUpload";
 import { Btn } from "@/src/components/ui/Btn";
 import { Field } from "@/src/components/ui/Field";
-import { Avatar, Card, Label } from "@/src/components/ui/primitives";
+import { Card, Label } from "@/src/components/ui/primitives";
 import { fullName, initials } from "@/src/lib/format";
 import type { MyProfile } from "@/src/services/profile.service";
 import { useActionState } from "react";
-import { updateDetailsAction, type DetailsState } from "./actions";
+import {
+  setMyAvatarAction,
+  updateDetailsAction,
+  type DetailsState,
+} from "./actions";
 
 export function DetailsCard({ profile }: { profile: MyProfile }) {
   const [state, action, pending] = useActionState<DetailsState, FormData>(
@@ -18,10 +23,11 @@ export function DetailsCard({ profile }: { profile: MyProfile }) {
     <Card>
       <Label className="mb-3.5">Your details</Label>
       <div className="mb-4 flex items-center gap-3.5">
-        <Avatar
+        <AvatarUpload
+          profileId={profile.id}
           initials={initials(profile.firstName, profile.lastName)}
-          size={52}
-          tone="navy"
+          imageUrl={profile.avatarUrl}
+          save={setMyAvatarAction}
         />
         <div className="min-w-0">
           <div className="text-bp-text1 truncate text-[15px] font-bold">

@@ -119,27 +119,37 @@ const AVATAR_TONE = {
   slate: "from-[#6B6567] to-[#453F41]",
 } as const;
 
+/** Profile photo when there is one, otherwise initials on a tone gradient. */
 export function Avatar({
   initials,
+  imageUrl,
   size = 36,
   tone = "orange",
 }: {
   initials: string;
+  imageUrl?: string | null;
   size?: number;
   tone?: keyof typeof AVATAR_TONE;
 }) {
   return (
     <div
       className={cn(
-        "flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br",
+        "flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br",
         AVATAR_TONE[tone],
       )}
       style={{ width: size, height: size }}>
-      <span
-        className="font-extrabold tracking-[0.02em] text-white"
-        style={{ fontSize: size * 0.34 }}>
-        {initials}
-      </span>
+      {imageUrl ? (
+        // Supabase public storage URL; next/image would need remotePatterns
+        // for no benefit at these sizes.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={imageUrl} alt="" className="h-full w-full object-cover" />
+      ) : (
+        <span
+          className="font-extrabold tracking-[0.02em] text-white"
+          style={{ fontSize: size * 0.34 }}>
+          {initials}
+        </span>
+      )}
     </div>
   );
 }

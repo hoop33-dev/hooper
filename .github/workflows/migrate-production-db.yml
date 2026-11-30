@@ -30,13 +30,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pinned: a CLI release must not change production migration behaviour
+      # without a reviewed bump here.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.4.0
 
       - name: Pending migrations (dry run)
         run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING" --dry-run
 
       # No seed: production starts empty of test data.
+      # --yes: CLI 3.x refuses hosted changes in a non-interactive shell
+      # without it (HostedMutationConsentRequiredError) and applies nothing.
       - name: Push migrations
-        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING"
+        run: supabase db push --db-url "$SUPABASE_DB_CONNECTION_STRING" --yes

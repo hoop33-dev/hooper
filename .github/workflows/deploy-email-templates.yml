@@ -38,7 +38,14 @@ jobs:
           # For a mobile-only app it isn't used directly, but Supabase requires
           # a non-localhost value before it will honour custom redirect URLs.
           SITE_URL: ${{ vars.SITE_URL || 'https://hooper.app' }}
+          # Extra auth redirect URLs for this environment (comma-separated),
+          # e.g. the billing site's password-reset callback. This PATCH
+          # replaces the whole allow list, so anything added by hand in the
+          # Supabase dashboard is wiped — set it here instead.
+          AUTH_REDIRECT_URLS: ${{ vars.AUTH_REDIRECT_URLS }}
         run: |
+          redirect_urls="hooper://**${AUTH_REDIRECT_URLS:+,$AUTH_REDIRECT_URLS}"
+          echo "Redirect allow list: $redirect_urls"
           # Auth settings below are kept in sync with supabase/config.toml.
           # Field names follow the Supabase Management API schema
           # (UpdateAuthConfigBody); template bodies require the _content suffix
@@ -49,7 +56,7 @@ jobs:
           # email. Hooper does not otherwise use magic-link sign-in.
           payload=$(jq -n \
             --arg site_url                    "$SITE_URL" \
-            --arg redirect_urls               "hooper://**" \
+            --arg redirect_urls               "$redirect_urls" \
             --arg recovery_subject            "Reset your Hooper password" \
             --arg recovery_body               "$(cat supabase/templates/recovery.html)" \
             --arg confirmation_subject        "Your Hooper verification code" \
@@ -80,9 +87,18 @@ jobs:
               mailer_templates_password_changed_notification_content: $password_changed_body
             }')
 
-          curl --fail --silent --show-error \
+          # No --fail: it discards the response body, which is where the
+          # Management API explains a 400. Print it, then fail on non-2xx.
+          status=$(curl --silent --show-error \
+            -o response.json -w '%{http_code}' \
             -X PATCH \
             "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/config/auth" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             -H "Content-Type: application/json" \
-            -d "$payload"
+            -d "$payload")
+          if [ "${status:0:1}" != "2" ]; then
+            echo "::error::Supabase auth config PATCH returned HTTP $status"
+            cat response.json; echo
+            exit 1
+          fi
+          echo "Auth config updated (HTTP $status)"

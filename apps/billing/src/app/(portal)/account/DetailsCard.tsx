@@ -1,28 +1,44 @@
 "use client";
 
+import { AvatarPicker, useAvatarDraft } from "@/src/components/ui/AvatarPicker";
 import { Btn } from "@/src/components/ui/Btn";
 import { Field } from "@/src/components/ui/Field";
-import { Avatar, Card, Label } from "@/src/components/ui/primitives";
+import { Card, Label } from "@/src/components/ui/primitives";
 import { fullName, initials } from "@/src/lib/format";
 import type { MyProfile } from "@/src/services/profile.service";
 import { useActionState } from "react";
 import { updateDetailsAction, type DetailsState } from "./actions";
 
 export function DetailsCard({ profile }: { profile: MyProfile }) {
+  const draft = useAvatarDraft(profile.id, profile.avatarUrl);
   const [state, action, pending] = useActionState<DetailsState, FormData>(
-    updateDetailsAction,
+    async (prev, formData) => {
+      // Upload a picked photo only once the names will pass; the action
+      // reports the field errors otherwise.
+      const named = ["firstName", "lastName"].every((k) =>
+        String(formData.get(k) ?? "").trim(),
+      );
+      const upload = named ? await draft.upload() : null;
+      if (upload && !upload.ok) {
+        return { status: "error", message: upload.error };
+      }
+      if (upload?.data) formData.set("avatarUrl", upload.data);
+      const res = await updateDetailsAction(prev, formData);
+      if (res.status === "saved") draft.saved(upload?.data ?? null);
+      return res;
+    },
     { status: "idle" },
   );
 
   return (
     <Card>
       <Label className="mb-3.5">Your details</Label>
-      <div className="mb-4 flex items-center gap-3.5">
-        <Avatar
-          initials={initials(profile.firstName, profile.lastName)}
-          size={52}
-          tone="navy"
-        />
+      <AvatarPicker
+        className="mb-4"
+        draft={draft}
+        initials={initials(profile.firstName, profile.lastName)}
+        imageUrl={profile.avatarUrl}
+        disabled={pending}>
         <div className="min-w-0">
           <div className="text-bp-text1 truncate text-[15px] font-bold">
             {fullName(profile.firstName, profile.lastName) || profile.username}
@@ -33,7 +49,7 @@ export function DetailsCard({ profile }: { profile: MyProfile }) {
             </div>
           )}
         </div>
-      </div>
+      </AvatarPicker>
       <form action={action} className="flex flex-col gap-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field

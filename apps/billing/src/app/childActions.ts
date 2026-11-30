@@ -1,5 +1,6 @@
 "use server";
 
+import { isOwnAvatarUrl } from "@/src/lib/avatarUrl";
 import {
   validateChild,
   type ChildFormFields,
@@ -55,9 +56,11 @@ export async function createChildAction(
   return { ok: true, data: res.data };
 }
 
+/** `avatarUrl` is a photo the browser uploaded just before this call. */
 export async function updateChildAction(
   childId: string,
   input: Omit<ChildFormFields, "password" | "confirmPassword">,
+  avatarUrl?: string,
 ): Promise<ChildActionResult<null>> {
   const fields = normalise({ ...input, password: "", confirmPassword: "" });
   const errors = validateChild(fields, { requirePassword: false });
@@ -67,14 +70,22 @@ export async function updateChildAction(
   if (!child.ok || !child.data) {
     return { ok: false, errors: {}, formError: "Child not found." };
   }
-  const res = await updateChild(child.data, fields);
+  if (avatarUrl && !isOwnAvatarUrl(avatarUrl, childId)) {
+    return {
+      ok: false,
+      errors: {},
+      formError: "That photo couldn't be saved.",
+    };
+  }
+  const res = await updateChild(child.data, fields, avatarUrl);
   if (!res.ok) {
     const { field, message } = res.error;
     return field
       ? { ok: false, errors: { [field]: message } }
       : { ok: false, errors: {}, formError: message };
   }
-  revalidatePath("/children", "layout");
+  // A new photo also shows on the overview, outside /children.
+  revalidatePath(avatarUrl ? "/" : "/children", "layout");
   return { ok: true, data: null };
 }
 

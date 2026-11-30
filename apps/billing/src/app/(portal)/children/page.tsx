@@ -9,9 +9,9 @@ import {
   getMyPurchases,
   getPaymentMethod,
 } from "@/src/services/billing.service";
-import { getMyChildren } from "@/src/services/children.service";
+import { getMyChildren, type Child } from "@/src/services/children.service";
 import { getMyProfile, type MyProfile } from "@/src/services/profile.service";
-import type { MyChild, MyPackagePurchase } from "@hooper/db";
+import type { MyPackagePurchase } from "@hooper/db";
 import { AddChildCard, EmptyHousehold } from "./AddChildCard";
 import { NextChargesCard } from "./NextChargesCard";
 import { RosterCard } from "./RosterCard";
@@ -78,7 +78,7 @@ export default async function HouseholdPage() {
 
 /** Splits the account's purchases between the signed-in user and each child. */
 function household(
-  kids: MyChild[],
+  kids: Child[],
   purchases: Result<MyPackagePurchase[]>,
   profile: Result<MyProfile>,
 ) {

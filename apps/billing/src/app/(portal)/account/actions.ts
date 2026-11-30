@@ -1,10 +1,11 @@
 "use server";
 
+import { isOwnAvatarUrl } from "@/src/lib/avatarUrl";
 import {
   createSetupIntent,
   setDefaultPaymentMethod,
 } from "@/src/services/billing.service";
-import { updateMyName } from "@/src/services/profile.service";
+import { getMyProfile, updateMyProfile } from "@/src/services/profile.service";
 import { revalidatePath } from "next/cache";
 
 export type DetailsState = {
@@ -24,7 +25,17 @@ export async function updateDetailsAction(
   if (!lastName) errors.lastName = "Required";
   if (errors.firstName || errors.lastName) return { status: "error", errors };
 
-  const res = await updateMyName(firstName, lastName);
+  // Uploaded by the browser just before this call (see DetailsCard).
+  const avatarUrl = String(formData.get("avatarUrl") ?? "") || undefined;
+  if (avatarUrl) {
+    const profile = await getMyProfile();
+    if (!profile.ok) return { status: "error", message: profile.error };
+    if (!isOwnAvatarUrl(avatarUrl, profile.data.id)) {
+      return { status: "error", message: "That photo couldn't be saved." };
+    }
+  }
+
+  const res = await updateMyProfile({ firstName, lastName, avatarUrl });
   if (!res.ok) return { status: "error", message: res.error };
   revalidatePath("/", "layout");
   return { status: "saved" };

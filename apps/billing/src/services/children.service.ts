@@ -30,16 +30,35 @@ export type CreatedChild = {
   dateOfBirth: string | null;
 };
 
-/** The caller's actively linked children. Cached per request. */
-export const getMyChildren = cache(async (): Promise<Result<MyChild[]>> => {
+/** A my_children() row plus the child's profile photo. */
+export type Child = MyChild & { avatar_url: string | null };
+
+/** The caller's actively linked children. Cached per request.
+ * my_children() doesn't return avatar_url, so photos come from a second read
+ * of profiles (allowed by the profiles_select_children RLS policy). */
+export const getMyChildren = cache(async (): Promise<Result<Child[]>> => {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("my_children");
   if (error) return err(error.message);
-  return ok(data ?? []);
+  const rows = data ?? [];
+  if (rows.length === 0) return ok([]);
+
+  // A failed photo lookup just falls back to initials.
+  const { data: photos } = await supabase
+    .from("profiles")
+    .select("id, avatar_url")
+    .in(
+      "id",
+      rows.map((c) => c.profile_id),
+    );
+  const urlById = new Map((photos ?? []).map((p) => [p.id, p.avatar_url]));
+  return ok(
+    rows.map((c) => ({ ...c, avatar_url: urlById.get(c.profile_id) ?? null })),
+  );
 });
 
 /** One of the caller's children, or null if the id isn't theirs. */
-export async function getMyChild(id: string): Promise<Result<MyChild | null>> {
+export async function getMyChild(id: string): Promise<Result<Child | null>> {
   const res = await getMyChildren();
   if (!res.ok) return res;
   return ok(res.data.find((c) => c.profile_id === id) ?? null);
@@ -78,9 +97,13 @@ export async function createChild(
   return { ok: true, data: res.data.child };
 }
 
+/** Saves a child's profile and, when given, their photo URL.
+ * (update-child-profile ignores an empty avatarUrl, so a photo can be
+ * replaced but not cleared from here.) */
 export async function updateChild(
   child: MyChild,
   fields: ChildFields,
+  avatarUrl?: string,
 ): Promise<{ ok: true } | { ok: false; error: ChildFieldError }> {
   const res = await invokeFunction<object>("update-child-profile", {
     childProfileId: child.profile_id,
@@ -91,6 +114,7 @@ export async function updateChild(
     // update-child-profile overwrites region_id with whatever it's sent,
     // so always pass the current one back.
     regionId: child.region_id,
+    ...(avatarUrl ? { avatarUrl } : {}),
   });
   if (!res.ok) {
     const field = fieldOf(res.field);

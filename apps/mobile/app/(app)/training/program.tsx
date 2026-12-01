@@ -1,10 +1,13 @@
+import { ProgressTrack } from "@/src/components/training/ProgressTrack";
 import { SessionRow } from "@/src/components/training/SessionRow";
 import {
-  BackButton,
+  BodySm,
   Caption,
-  GradientCard,
-  H3,
+  Hero,
+  Lead,
   Overline,
+  ScreenHeader,
+  WarmCard,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import {
@@ -22,11 +25,6 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 
 function groupByWeek(
   sessions: AthleteSessionListItem[],
@@ -40,53 +38,58 @@ function groupByWeek(
   return [...weeks.entries()];
 }
 
+/** Program header — same look as the home screen's active-program card,
+ * minus the "Next" row (the list below is the next step). */
 function ProgressSummaryCard({
   program,
+  sessions,
   completedCount,
-  totalCount,
 }: {
   program: ProgramRow;
+  sessions: AthleteSessionListItem[];
   completedCount: number;
-  totalCount: number;
 }) {
+  const totalCount = sessions.length;
   const pct =
     totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-  const width = useSharedValue(pct);
-
-  useEffect(() => {
-    width.value = withTiming(pct, { duration: 300 });
-  }, [pct, width]);
-
-  const fillStyle = useAnimatedStyle(() => ({
-    width: `${width.value}%`,
-  }));
+  const currentWeek =
+    sessions.find((s) => s.current)?.weekNumber ??
+    sessions[sessions.length - 1]?.weekNumber ??
+    1;
+  const perWeek =
+    totalCount > 0 && program.weeks > 0
+      ? Math.max(1, Math.round(totalCount / program.weeks))
+      : null;
+  const meta = [
+    perWeek ? `${perWeek} a week` : null,
+    `Week ${currentWeek} of ${program.weeks}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <GradientCard
-      className="mx-5 mb-4 rounded-2xl"
-      contentClassName="px-5 py-5">
-      <H3 className="mb-3">{program.name}</H3>
-      <View className="mb-1.5 flex-row items-center justify-between">
-        <Caption className="text-white/70">
-          {completedCount}/{totalCount} sessions
-        </Caption>
-        <Caption className="text-white">{pct}%</Caption>
+    <WarmCard className="mx-5 mb-5 rounded-[20px] px-5 pt-5 pb-5">
+      <Hero numberOfLines={2}>{program.name}</Hero>
+      <BodySm className="mt-0.5 mb-4" numberOfLines={1}>
+        {meta}
+      </BodySm>
+      <View className="mb-2 flex-row items-center justify-between">
+        <BodySm>
+          {completedCount} of {totalCount} sessions
+        </BodySm>
+        <Lead style={{ color: colors.brandLightOrange }}>{pct}%</Lead>
       </View>
-      <View className="h-1.5 rounded-full bg-white/20">
-        <Animated.View
-          className="h-full rounded-full bg-white"
-          style={fillStyle}
-        />
-      </View>
-    </GradientCard>
+      <ProgressTrack pct={pct} fillColor={colors.brandLightOrange} />
+    </WarmCard>
   );
 }
 
 type CurrentRowLayout = { weekNumber: number; y: number; height: number };
 
-/** Centres the "current" session in the ScrollView viewport the first time
- * its layout becomes known, so the athlete doesn't have to scroll to find
- * where they left off.
+/** Centres the target session (the furthest-down started/completed one —
+ * see `scrollTargetSession`) in the ScrollView viewport the first time its
+ * layout becomes known, so the athlete doesn't have to scroll to find where
+ * they're up to.
  *
  * Deliberately avoids `measureLayout`/`measure` — with NativeWind's
  * `className` interop, `View` refs aren't guaranteed to resolve to a native
@@ -95,34 +98,58 @@ type CurrentRowLayout = { weekNumber: number; y: number; height: number };
  * regardless, and since each week group renders as a direct child of the
  * ScrollView's content, its reported `y` is already the group's absolute
  * offset within scroll content — no ref measurement needed. */
-function useScrollToCurrentSession(
-  currentSession: AthleteSessionListItem | null,
-) {
+function useScrollToSession(targetSession: AthleteSessionListItem | null) {
   const scrollViewRef = useRef<ScrollView>(null);
   const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
   const weekOffsetsRef = useRef(new Map<number, number>());
   const currentRowRef = useRef<CurrentRowLayout | null>(null);
   const hasScrolledRef = useRef(false);
 
   const tryScroll = useCallback(() => {
-    if (hasScrolledRef.current || !currentSession || !currentRowRef.current)
+    if (
+      hasScrolledRef.current ||
+      !targetSession ||
+      !currentRowRef.current ||
+      viewportHeightRef.current === 0 ||
+      contentHeightRef.current === 0
+    )
       return;
     const weekY = weekOffsetsRef.current.get(currentRowRef.current.weekNumber);
     if (weekY === undefined) return;
     const rowY = weekY + currentRowRef.current.y;
     hasScrolledRef.current = true;
+    // Never past the real end of the content — a target near the bottom
+    // would otherwise overshoot and spring back.
+    const maxY = Math.max(
+      0,
+      contentHeightRef.current - viewportHeightRef.current,
+    );
     scrollViewRef.current?.scrollTo({
-      y: Math.max(
-        0,
-        rowY + currentRowRef.current.height / 2 - viewportHeightRef.current / 2,
+      y: Math.min(
+        maxY,
+        Math.max(
+          0,
+          rowY +
+            currentRowRef.current.height / 2 -
+            viewportHeightRef.current / 2,
+        ),
       ),
       animated: true,
     });
-  }, [currentSession]);
+  }, [targetSession]);
 
   const onScrollViewLayout = useCallback(
     (e: LayoutChangeEvent) => {
       viewportHeightRef.current = e.nativeEvent.layout.height;
+      tryScroll();
+    },
+    [tryScroll],
+  );
+
+  const onContentSizeChange = useCallback(
+    (_w: number, h: number) => {
+      contentHeightRef.current = h;
       tryScroll();
     },
     [tryScroll],
@@ -151,18 +178,34 @@ function useScrollToCurrentSession(
   return {
     scrollViewRef,
     onScrollViewLayout,
+    onContentSizeChange,
     onWeekLayout,
     onCurrentRowLayout,
   };
 }
 
+/** The furthest-down session (in list order) the athlete has started or
+ * completed — where they're up to in the program. Falls back to the
+ * "current" pick (the first session) when nothing has been started yet. */
+function scrollTargetSession(
+  sessions: AthleteSessionListItem[] | null,
+): AthleteSessionListItem | null {
+  if (!sessions) return null;
+  for (let i = sessions.length - 1; i >= 0; i--) {
+    if (sessions[i].done || sessions[i].active) return sessions[i];
+  }
+  return sessions.find((s) => s.current) ?? null;
+}
+
 function SessionWeekList({
   sessions,
+  targetSessionId,
   onWeekLayout,
   onCurrentRowLayout,
   onSessionPress,
 }: {
   sessions: AthleteSessionListItem[];
+  targetSessionId: string | null;
   onWeekLayout: (weekNumber: number, e: LayoutChangeEvent) => void;
   onCurrentRowLayout: (weekNumber: number, e: LayoutChangeEvent) => void;
   onSessionPress: (session: AthleteSessionListItem) => void;
@@ -181,7 +224,7 @@ function SessionWeekList({
             <View
               key={session.id}
               onLayout={
-                session.current
+                session.id === targetSessionId
                   ? (e) => onCurrentRowLayout(weekNumber, e)
                   : undefined
               }>
@@ -219,24 +262,19 @@ export default function ProgramDetailScreen() {
     load();
   }, [load]);
 
-  const currentSession = sessions?.find((s) => s.current) ?? null;
+  const targetSession = scrollTargetSession(sessions);
   const completedCount = sessions?.filter((s) => s.done).length ?? 0;
   const {
     scrollViewRef,
     onScrollViewLayout,
+    onContentSizeChange,
     onWeekLayout,
     onCurrentRowLayout,
-  } = useScrollToCurrentSession(currentSession);
+  } = useScrollToSession(targetSession);
 
   return (
     <View className="bg-surface flex-1">
-      <View className="px-5 pt-[58px] pb-4">
-        <BackButton
-          label="Programs"
-          onPress={() => router.back()}
-          className="mb-0"
-        />
-      </View>
+      <ScreenHeader backLabel="Programs" onBack={() => router.back()} />
       {!program || !sessions ? (
         <ActivityIndicator
           color={colors.textTertiary}
@@ -246,17 +284,19 @@ export default function ProgramDetailScreen() {
         <>
           <ProgressSummaryCard
             program={program}
+            sessions={sessions}
             completedCount={completedCount}
-            totalCount={sessions.length}
           />
           <ScrollView
             ref={scrollViewRef}
             onLayout={onScrollViewLayout}
+            onContentSizeChange={onContentSizeChange}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ paddingBottom: 32 }}
             className="px-5">
             <SessionWeekList
               sessions={sessions}
+              targetSessionId={targetSession?.id ?? null}
               onWeekLayout={onWeekLayout}
               onCurrentRowLayout={onCurrentRowLayout}
               onSessionPress={(session) =>

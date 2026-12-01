@@ -1,9 +1,15 @@
-import { listAssignedPrograms } from "@/src/services/program.service";
-import type { AthleteProgramCard } from "@hooper/api";
+import {
+  getResumableSession,
+  listAssignedPrograms,
+} from "@/src/services/program.service";
+import type { AthleteProgramCard, ResumableSession } from "@hooper/api";
 import { create, type StateCreator } from "zustand";
 
 type ProgramCardsState = {
   cardsByProfile: Record<string, AthleteProgramCard[] | undefined>;
+  /** The "Finish your session" candidate per profile — null once loaded and
+   * there's nothing to resume, undefined before the first load. */
+  resumeByProfile: Record<string, ResumableSession | null | undefined>;
   fetchingProfileIds: Record<string, boolean>;
 
   /** Refreshes the cache for a profile. Cached data from a prior call stays
@@ -15,6 +21,7 @@ type ProgramCardsState = {
 
 const storeCreator: StateCreator<ProgramCardsState> = (set, get) => ({
   cardsByProfile: {},
+  resumeByProfile: {},
   fetchingProfileIds: {},
 
   load: async (profileId: string) => {
@@ -27,6 +34,20 @@ const storeCreator: StateCreator<ProgramCardsState> = (set, get) => ({
       set((s) => ({
         cardsByProfile: { ...s.cardsByProfile, [profileId]: cards },
       }));
+      // Scoped to the programs just loaded (assigned + active), so an attempt
+      // left behind in an unassigned program never surfaces. Optional UI — a
+      // failed lookup keeps whatever was showing rather than failing load().
+      try {
+        const resume = await getResumableSession(
+          profileId,
+          cards.map((c) => c.program.id),
+        );
+        set((s) => ({
+          resumeByProfile: { ...s.resumeByProfile, [profileId]: resume },
+        }));
+      } catch {
+        // keep the previous value
+      }
     } finally {
       set((s) => {
         const next = { ...s.fetchingProfileIds };

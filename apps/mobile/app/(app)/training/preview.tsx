@@ -1,17 +1,15 @@
 import { ContinueRestartSheet } from "@/src/components/training/ContinueRestartSheet";
 import { ExerciseMediaThumbnail } from "@/src/components/training/ExerciseMediaThumbnail";
 import { ChainIcon, PlayIcon } from "@/src/components/training/icons";
+import { SessionSummaryHeader } from "@/src/components/training/SessionSummaryHeader";
 import { ExerciseMediaViewer } from "@/src/components/training/videoPlayer/ExerciseMediaViewer";
 import {
-  BackButton,
   BodySm,
   Button,
   Caption,
-  Hero,
   Lead,
-  MicroLabel,
-  Overline,
   RowTitle,
+  ScreenHeader,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { useSessionLauncher } from "@/src/hooks/useSessionLauncher";
@@ -20,10 +18,7 @@ import {
   resolveGroupStyle,
 } from "@/src/lib/blockExerciseDisplay";
 import { exerciseMediaItems } from "@/src/lib/exerciseMedia";
-import {
-  formatPrescription,
-  sessionTotals,
-} from "@/src/lib/measurementSummary";
+import { formatPrescription } from "@/src/lib/measurementSummary";
 import { sequenceChainLabel } from "@/src/lib/sequenceDisplay";
 import { getProgramForm } from "@/src/services/formResponse.service";
 import {
@@ -120,31 +115,6 @@ function useHasInProgress(sessionId: string, athleteProfileId?: string) {
     }, [sessionId, athleteProfileId]),
   );
   return hasInProgress;
-}
-
-function StatsStrip({ session }: { session: AthleteSessionDetail }) {
-  const totals = sessionTotals(session);
-  const cells: [string, number][] = [
-    ["Blocks", totals.blocks],
-    ["Exercises", totals.exercises],
-    ["Sets", totals.sets],
-  ];
-  return (
-    <View className="bg-surface-2 border-border-subtle flex-row overflow-hidden rounded-2xl border">
-      {cells.map(([label, value], i) => (
-        <View
-          key={label}
-          className="flex-1 items-center px-2.5 py-3"
-          style={{
-            borderRightWidth: i < cells.length - 1 ? 1 : 0,
-            borderRightColor: colors.borderSubtle,
-          }}>
-          <Hero>{value}</Hero>
-          <MicroLabel className="mt-1.5">{label}</MicroLabel>
-        </View>
-      ))}
-    </View>
-  );
 }
 
 function blockMeta(block: AthleteBlock): string {
@@ -332,11 +302,7 @@ function PreviewBody({ data }: { data: PreviewData }) {
       showsVerticalScrollIndicator={false}
       contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 24 }}
       className="flex-1">
-      <Overline className="text-brand-orange mb-1.5">
-        Session {session.position + 1}
-      </Overline>
-      <Hero className="mb-4">{session.name}</Hero>
-      <StatsStrip session={session} />
+      <SessionSummaryHeader session={session} />
       {session.blocks.map((block) => (
         <BlockSection key={block.id} block={block} />
       ))}
@@ -362,13 +328,10 @@ export default function SessionPreviewScreen() {
 
   return (
     <View className="bg-surface flex-1">
-      <View className="px-5 pt-[58px] pb-4">
-        <BackButton
-          label={data ? `Week ${data.session.week_number}` : "Back"}
-          onPress={() => router.back()}
-          className="mb-0"
-        />
-      </View>
+      <ScreenHeader
+        backLabel={data ? `Week ${data.session.week_number}` : "Back"}
+        onBack={() => router.back()}
+      />
       {loadError ? (
         <View className="flex-1 items-center justify-center px-8">
           <Lead className="mb-4 text-center">

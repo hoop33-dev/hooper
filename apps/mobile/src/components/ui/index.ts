@@ -54,6 +54,8 @@ export type { CardVariant } from "./Card";
 
 export { GradientCard } from "./GradientCard";
 
+export { WarmCard } from "./WarmCard";
+
 export { Input } from "./Input";
 
 export { Logo } from "./Logo";

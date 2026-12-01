@@ -4,6 +4,7 @@ import {
   defaultAnswerForQuestion,
   type FormAnswerValue,
 } from "@/src/components/forms/FormQuestionField";
+import { SessionSummaryHeader } from "@/src/components/training/SessionSummaryHeader";
 import {
   Button,
   Caption,
@@ -18,6 +19,10 @@ import {
   getProgramForm,
   submitPreSessionForm,
 } from "@/src/services/formResponse.service";
+import {
+  getSessionDetail,
+  type AthleteSessionDetail,
+} from "@/src/services/program.service";
 import { startOrResumeSession } from "@/src/services/sessionCompletion.service";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { FormQuestionWithOptions, FormWithQuestions } from "@hooper/db";
@@ -115,12 +120,14 @@ function QuestionListItem({
 }
 
 function PreSessionFormBody({
+  session,
   form,
   answers,
   onAnswerChange,
   submitting,
   onSubmit,
 }: {
+  session: AthleteSessionDetail;
   form: FormWithQuestions;
   answers: Answers;
   onAnswerChange: (questionId: string, value: FormAnswerValue) => void;
@@ -138,6 +145,9 @@ function PreSessionFormBody({
   return (
     <>
       <View className="px-5 pb-2">
+        <View className="mb-6">
+          <SessionSummaryHeader session={session} />
+        </View>
         <H2 className="mb-1">Before you start</H2>
         <Caption>A few quick questions for your coach</Caption>
       </View>
@@ -194,6 +204,7 @@ function usePreSessionForm(
   const [form, setForm] = useState<FormWithQuestions | null | undefined>(
     undefined,
   );
+  const [session, setSession] = useState<AthleteSessionDetail | null>(null);
   const [answers, setAnswers] = useState<Answers>({});
   const [loadError, setLoadError] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -204,7 +215,12 @@ function usePreSessionForm(
 
     async function load() {
       try {
-        const programForm = await getProgramForm(programId);
+        // The session is only for the header — fetched alongside the form so
+        // it adds no wait.
+        const [programForm, sessionDetail] = await Promise.all([
+          getProgramForm(programId),
+          getSessionDetail(sessionId),
+        ]);
         if (cancelled) return;
         if (!programForm || programForm.questions.length === 0) {
           // No check-in form attached (or one with no questions to ask) —
@@ -223,6 +239,7 @@ function usePreSessionForm(
         );
         if (cancelled) return;
         setAnswers(buildInitialAnswers(programForm, lastResponse));
+        setSession(sessionDetail);
         setForm(programForm);
       } catch (e) {
         if (cancelled) return;
@@ -240,6 +257,7 @@ function usePreSessionForm(
 
   return {
     form,
+    session,
     answers,
     setAnswers,
     loadError,
@@ -254,11 +272,8 @@ export default function PreSessionFormScreen() {
   }>();
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
-  const { form, answers, setAnswers, loadError, retry } = usePreSessionForm(
-    programId,
-    sessionId,
-    profile?.id,
-  );
+  const { form, session, answers, setAnswers, loadError, retry } =
+    usePreSessionForm(programId, sessionId, profile?.id);
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit() {
@@ -277,11 +292,7 @@ export default function PreSessionFormScreen() {
 
   return (
     <View className="bg-surface flex-1">
-      <ScreenHeader
-        title=""
-        backLabel="Session overview"
-        onBack={() => router.back()}
-      />
+      <ScreenHeader backLabel="Session overview" onBack={() => router.back()} />
       {loadError ? (
         <View className="flex-1 items-center justify-center px-8">
           <Lead className="mb-4 text-center">
@@ -296,8 +307,9 @@ export default function PreSessionFormScreen() {
           color={colors.textTertiary}
           style={{ marginTop: 48 }}
         />
-      ) : form === null ? null : (
+      ) : form === null || !session ? null : (
         <PreSessionFormBody
+          session={session}
           form={form}
           answers={answers}
           onAnswerChange={(questionId, value) =>

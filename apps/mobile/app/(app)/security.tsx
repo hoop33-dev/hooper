@@ -208,7 +208,7 @@ export default function SecurityScreen() {
           <BackButton
             label="Profile"
             onPress={() => router.back()}
-            className="mb-6"
+            className="mb-5"
           />
           <Hero>Security</Hero>
         </View>

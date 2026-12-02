@@ -1219,6 +1219,11 @@ export type Database = {
         Args: { p_athlete_profile_id: string };
         Returns: string[];
       };
+      /** AthleteProgramCard[] (packages/api program.service) as jsonb. */
+      athlete_program_cards: {
+        Args: { p_athlete_profile_id: string };
+        Returns: unknown;
+      };
       my_package_purchases: {
         Args: Record<string, never>;
         Returns: MyPackagePurchase[];

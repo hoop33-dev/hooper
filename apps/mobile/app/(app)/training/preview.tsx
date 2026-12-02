@@ -1,7 +1,10 @@
 import { ContinueRestartSheet } from "@/src/components/training/ContinueRestartSheet";
 import { ExerciseMediaThumbnail } from "@/src/components/training/ExerciseMediaThumbnail";
 import { ChainIcon, PlayIcon } from "@/src/components/training/icons";
-import { SessionSummaryHeader } from "@/src/components/training/SessionSummaryHeader";
+import {
+  SessionSummaryHeader,
+  SessionSummaryHeaderView,
+} from "@/src/components/training/SessionSummaryHeader";
 import { ExerciseMediaViewer } from "@/src/components/training/videoPlayer/ExerciseMediaViewer";
 import {
   BodySm,
@@ -12,6 +15,7 @@ import {
   ScreenHeader,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { useDeferredRender } from "@/src/hooks/useDeferredRender";
 import { useSessionLauncher } from "@/src/hooks/useSessionLauncher";
 import {
   groupSetsByVariant,
@@ -19,21 +23,28 @@ import {
 } from "@/src/lib/blockExerciseDisplay";
 import { exerciseMediaItems } from "@/src/lib/exerciseMedia";
 import { formatPrescription } from "@/src/lib/measurementSummary";
+import { queryClient } from "@/src/lib/queryClient";
 import { sequenceChainLabel } from "@/src/lib/sequenceDisplay";
-import { getProgramForm } from "@/src/services/formResponse.service";
 import {
-  getProgram,
-  getSessionDetail,
+  lastFormResponseQuery,
+  programFormQuery,
+  programQuery,
+  programSessionsQuery,
+  sessionDetailQuery,
+} from "@/src/queries/training";
+import {
   type AthleteBlock,
   type AthleteBlockExercise,
   type AthleteExercise,
   type AthleteSequence,
   type AthleteSessionDetail,
+  type AthleteSessionListItem,
 } from "@/src/services/program.service";
 import { getInProgressCompletion } from "@/src/services/sessionCompletion.service";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { ProgramRow } from "@hooper/db";
 import { sequenceVaries } from "@hooper/shared";
+import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
@@ -47,44 +58,79 @@ type PreviewData = {
   formQuestionCount: number | null;
 };
 
-/** Loads everything the preview shows. Nothing here creates a session
- * completion — that only happens once the athlete presses start. */
+/** Loads everything the preview shows — usually from cache, since the
+ * program screen prefetches the session the athlete is up to and the
+ * program's form, and the program row rides along on the home cards.
+ * Nothing here creates a session completion — that only happens once the
+ * athlete presses start. */
 function usePreviewData(sessionId: string, programId: string) {
-  const [data, setData] = useState<PreviewData | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
+  const session = useQuery({
+    ...sessionDetailQuery(sessionId),
+    enabled: !!sessionId,
+  });
+  const program = useQuery({
+    ...programQuery(programId),
+    enabled: !!programId,
+  });
+  const form = useQuery({
+    ...programFormQuery(programId),
+    enabled: !!programId,
+  });
+  const queries = [session, program, form];
 
+  const data: PreviewData | null =
+    session.data && program.data && form.data !== undefined
+      ? {
+          session: session.data,
+          program: program.data,
+          formQuestionCount: form.data?.questions.length || null,
+        }
+      : null;
+  // Only an error with nothing to show — a failed background refresh keeps
+  // the cached preview up.
+  const loadError = !data && queries.some((q) => q.isError);
+
+  return {
+    data,
+    loadError,
+    retry: () => {
+      for (const q of queries) if (q.isError) void q.refetch();
+    },
+  };
+}
+
+/** The session's entry in the program screen's (cached) list — enough for
+ * the header while the full tree loads. Never fetches by itself. */
+function useSessionListItem(
+  sessionId: string,
+  programId: string,
+  athleteProfileId: string | undefined,
+) {
+  const { data } = useQuery({
+    ...programSessionsQuery(programId, athleteProfileId ?? ""),
+    enabled: false,
+    select: (sessions) => sessions.find((s) => s.id === sessionId),
+  });
+  return data;
+}
+
+/** With a check-in to come, start loading the athlete's previous answers so
+ * the check-in screen can pre-fill straight away. */
+function useWarmCheckIn(
+  programId: string,
+  athleteProfileId: string | undefined,
+) {
+  const { data: form } = useQuery({
+    ...programFormQuery(programId),
+    enabled: !!programId,
+  });
+  const formId = form && form.questions.length > 0 ? form.id : null;
   useEffect(() => {
-    if (!sessionId || !programId) return;
-    let cancelled = false;
-    setLoadError(false);
-    async function load() {
-      try {
-        const [session, program, form] = await Promise.all([
-          getSessionDetail(sessionId),
-          getProgram(programId),
-          getProgramForm(programId),
-        ]);
-        if (cancelled) return;
-        setData({
-          session,
-          program,
-          formQuestionCount: form?.questions.length || null,
-        });
-      } catch (e) {
-        if (cancelled) return;
-        console.warn("Failed to load session preview", e);
-        setLoadError(true);
-      }
-    }
-
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, programId, reloadKey]);
-
-  return { data, loadError, retry: () => setReloadKey((k) => k + 1) };
+    if (formId && athleteProfileId)
+      void queryClient.prefetchQuery(
+        lastFormResponseQuery(athleteProfileId, formId),
+      );
+  }, [formId, athleteProfileId]);
 }
 
 /** Whether the athlete has an unfinished attempt at this session, so the
@@ -310,6 +356,29 @@ function PreviewBody({ data }: { data: PreviewData }) {
   );
 }
 
+/** While the session tree loads: its header from the program screen's list
+ * entry when there is one (so the screen isn't blank), then a spinner. */
+function PreviewLoading({
+  listItem,
+}: {
+  listItem: AthleteSessionListItem | undefined;
+}) {
+  return (
+    <View className="px-5">
+      {listItem ? (
+        <SessionSummaryHeaderView
+          position={listItem.position}
+          name={listItem.name}
+        />
+      ) : null}
+      <ActivityIndicator
+        color={colors.textTertiary}
+        style={{ marginTop: listItem ? 32 : 48 }}
+      />
+    </View>
+  );
+}
+
 export default function SessionPreviewScreen() {
   const { sessionId, programId } = useLocalSearchParams<{
     sessionId: string;
@@ -318,7 +387,13 @@ export default function SessionPreviewScreen() {
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
   const { data, loadError, retry } = usePreviewData(sessionId, programId);
+  const listItem = useSessionListItem(sessionId, programId, profile?.id);
   const hasInProgress = useHasInProgress(sessionId, profile?.id);
+  useWarmCheckIn(programId, profile?.id);
+  const weekNumber = data?.session.week_number ?? listItem?.weekNumber;
+  // A cached session tree would otherwise render every block before the
+  // screen can appear — show header + spinner for a frame first.
+  const ready = useDeferredRender();
   const launcher = useSessionLauncher(
     sessionId,
     data?.program ?? null,
@@ -329,7 +404,7 @@ export default function SessionPreviewScreen() {
   return (
     <View className="bg-surface flex-1">
       <ScreenHeader
-        backLabel={data ? `Week ${data.session.week_number}` : "Back"}
+        backLabel={weekNumber != null ? `Week ${weekNumber}` : "Back"}
         onBack={() => router.back()}
       />
       {loadError ? (
@@ -341,11 +416,8 @@ export default function SessionPreviewScreen() {
             Try again
           </Button>
         </View>
-      ) : !data ? (
-        <ActivityIndicator
-          color={colors.textTertiary}
-          style={{ marginTop: 48 }}
-        />
+      ) : !ready || !data ? (
+        <PreviewLoading listItem={listItem} />
       ) : (
         <>
           <PreviewBody data={data} />

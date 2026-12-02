@@ -4,12 +4,15 @@ import { sessionTotals } from "@/src/lib/measurementSummary";
 import type { AthleteSessionDetail } from "@hooper/api";
 import { View } from "react-native";
 
-function StatsStrip({ session }: { session: AthleteSessionDetail }) {
-  const totals = sessionTotals(session);
-  const cells: [string, number][] = [
-    ["Blocks", totals.blocks],
-    ["Exercises", totals.exercises],
-    ["Sets", totals.sets],
+type Totals = { blocks: number; exercises: number; sets: number };
+
+/** `totals` null while the session tree is still loading — the strip keeps
+ * its size with placeholder values, so nothing jumps when it arrives. */
+function StatsStrip({ totals }: { totals: Totals | null }) {
+  const cells: [string, number | null][] = [
+    ["Blocks", totals?.blocks ?? null],
+    ["Exercises", totals?.exercises ?? null],
+    ["Sets", totals?.sets ?? null],
   ];
   return (
     <View className="bg-surface-2 border-border-subtle flex-row overflow-hidden rounded-2xl border">
@@ -21,7 +24,9 @@ function StatsStrip({ session }: { session: AthleteSessionDetail }) {
             borderRightWidth: i < cells.length - 1 ? 1 : 0,
             borderRightColor: colors.borderSubtle,
           }}>
-          <Hero>{value}</Hero>
+          <Hero style={value === null ? { color: colors.textTertiary } : null}>
+            {value ?? "–"}
+          </Hero>
           <MicroLabel className="mt-1.5">{label}</MicroLabel>
         </View>
       ))}
@@ -38,12 +43,32 @@ export function SessionSummaryHeader({
   session: AthleteSessionDetail;
 }) {
   return (
+    <SessionSummaryHeaderView
+      position={session.position}
+      name={session.name}
+      totals={sessionTotals(session)}
+    />
+  );
+}
+
+/** The same header from just the session's list entry (position + name),
+ * shown while its full tree loads — the stats strip fills in after. */
+export function SessionSummaryHeaderView({
+  position,
+  name,
+  totals = null,
+}: {
+  position: number;
+  name: string;
+  totals?: Totals | null;
+}) {
+  return (
     <View>
       <Overline className="text-brand-orange mb-1.5">
-        Session {session.position + 1}
+        Session {position + 1}
       </Overline>
-      <Hero className="mb-4">{session.name}</Hero>
-      <StatsStrip session={session} />
+      <Hero className="mb-4">{name}</Hero>
+      <StatsStrip totals={totals} />
     </View>
   );
 }

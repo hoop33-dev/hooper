@@ -7,11 +7,13 @@ import { ResumeSessionCard } from "@/src/components/training/ResumeSessionCard";
 import { Body, Overline } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
+import { useRefetchOnFocus } from "@/src/hooks/useRefetchOnFocus";
+import { athleteHomeQuery, prefetchFromHome } from "@/src/queries/training";
 import { useAuthStore } from "@/src/stores/auth.store";
-import { useProgramCardsStore } from "@/src/stores/programCards.store";
 import type { AthleteProgramCard as AthleteProgramCardData } from "@hooper/api";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -104,30 +106,30 @@ export default function PlayerDashboard() {
   const user = useDashboardUser();
   const profile = useAuthStore((s) => s.profile);
   const router = useRouter();
-  const cards = useProgramCardsStore((s) =>
-    profile ? s.cardsByProfile[profile.id] : undefined,
-  );
-  const resume = useProgramCardsStore((s) =>
-    profile ? s.resumeByProfile[profile.id] : undefined,
-  );
-  const loadCards = useProgramCardsStore((s) => s.load);
+  // Cached cards (from this session, or persisted from the last one) render
+  // immediately and refresh quietly behind; a spinner shows only when there's
+  // nothing cached at all. Usually already in flight from sign-in.
+  const { data: home, refetch } = useQuery({
+    ...athleteHomeQuery(profile?.id ?? ""),
+    enabled: !!profile,
+  });
+  const cards = home?.cards;
+  const resume = home?.resume;
   const [refreshing, setRefreshing] = useState(false);
 
-  // Cached cards from a previous visit render immediately; this just
-  // refreshes the cache quietly in the background, so switching tabs and
-  // back doesn't flash a loading spinner over data we already have. On focus
-  // (not just mount) so returning from the player — partway through or
-  // finished — updates the resume card and progress straight away.
-  useFocusEffect(
-    useCallback(() => {
-      if (profile) loadCards(profile.id);
-    }, [profile, loadCards]),
-  );
+  // Returning from the player — partway through or finished — updates the
+  // resume card and progress straight away.
+  useRefetchOnFocus(refetch, !!profile);
+
+  // Warm the program/session the athlete is most likely to open next.
+  useEffect(() => {
+    if (profile && home) prefetchFromHome(profile.id, home);
+  }, [profile, home]);
 
   async function onRefresh() {
     if (!profile) return;
     setRefreshing(true);
-    await loadCards(profile.id);
+    await refetch();
     setRefreshing(false);
   }
 

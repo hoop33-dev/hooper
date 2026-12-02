@@ -6,6 +6,8 @@ import {
   loggedExerciseId,
   resolveSetExercise,
 } from "@/src/lib/blockExerciseDisplay";
+import { queryClient } from "@/src/lib/queryClient";
+import { sessionDetailQuery } from "@/src/queries/training";
 import {
   buildPrefillMap,
   getLogsForCompletion,
@@ -14,7 +16,6 @@ import {
   upsertSetLog,
 } from "@/src/services/measurementLog.service";
 import {
-  getSessionDetail,
   type AthleteBlock,
   type AthleteBlockExercise,
   type AthleteSessionDetail,
@@ -139,9 +140,10 @@ async function loadSessionPlayerData(
   sessionId: string,
   athleteProfileId: string,
 ) {
+  // The tree is normally still cached from the preview / check-in.
   const [completion, session] = await Promise.all([
     startOrResumeSession(sessionId, athleteProfileId),
-    getSessionDetail(sessionId),
+    queryClient.fetchQuery(sessionDetailQuery(sessionId)),
   ]);
   const [logs, prefill] = await Promise.all([
     getLogsForCompletion(completion.id),

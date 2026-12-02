@@ -83,7 +83,10 @@ export default function LoginScreen() {
     }
 
     try {
-      await signInComplete(result.session);
+      await signInComplete(result.session, {
+        profile: result.profile,
+        primaryRole: result.primaryRole,
+      });
       // isSubmitting intentionally not reset — guard navigates away and screen unmounts.
     } catch {
       setIsSubmitting(false);

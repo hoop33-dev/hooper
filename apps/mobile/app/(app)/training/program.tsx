@@ -10,15 +10,21 @@ import {
   WarmCard,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { useDeferredRender } from "@/src/hooks/useDeferredRender";
+import { useRefetchOnFocus } from "@/src/hooks/useRefetchOnFocus";
+import { queryClient } from "@/src/lib/queryClient";
 import {
-  getProgram,
-  listProgramSessions,
-  type AthleteSessionListItem,
-} from "@/src/services/program.service";
+  programFormQuery,
+  programQuery,
+  programSessionsQuery,
+  sessionDetailQuery,
+} from "@/src/queries/training";
+import { type AthleteSessionListItem } from "@/src/services/program.service";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { ProgramRow } from "@hooper/db";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -240,27 +246,43 @@ function SessionWeekList({
   );
 }
 
+/** Starts loading what the session preview will need for the session the
+ * athlete is up to (its tree and the program's check-in form), so tapping
+ * it opens without a wait. */
+function useWarmNextSession(
+  programId: string | undefined,
+  sessions: AthleteSessionListItem[] | null,
+) {
+  const loaded = sessions !== null;
+  const currentId = sessions?.find((s) => s.current)?.id;
+  useEffect(() => {
+    if (!programId || !loaded) return;
+    void queryClient.prefetchQuery(programFormQuery(programId));
+    if (currentId)
+      void queryClient.prefetchQuery(sessionDetailQuery(currentId));
+  }, [programId, currentId, loaded]);
+}
+
 export default function ProgramDetailScreen() {
   const { programId } = useLocalSearchParams<{ programId: string }>();
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
-  const [program, setProgram] = useState<ProgramRow | null>(null);
-  const [sessions, setSessions] = useState<AthleteSessionListItem[] | null>(
-    null,
-  );
-  const load = useCallback(async () => {
-    if (!profile || !programId) return;
-    const [programRow, sessionRows] = await Promise.all([
-      getProgram(programId),
-      listProgramSessions(programId, profile.id),
-    ]);
-    setProgram(programRow);
-    setSessions(sessionRows);
-  }, [profile, programId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  // Both usually come from cache: the program row rides along on the home
+  // cards, and the session list is prefetched from the home screen.
+  const { data: program } = useQuery({
+    ...programQuery(programId ?? ""),
+    enabled: !!programId,
+  });
+  const { data: sessions = null, refetch } = useQuery({
+    ...programSessionsQuery(programId ?? "", profile?.id ?? ""),
+    enabled: !!programId && !!profile,
+  });
+  // Back from a session, the done/current flags need to catch up.
+  useRefetchOnFocus(refetch, !!programId && !!profile);
+  useWarmNextSession(programId, sessions);
+  // Cached data would otherwise render the whole list before the screen can
+  // appear — show the spinner for a frame so the tap responds instantly.
+  const ready = useDeferredRender();
 
   const targetSession = scrollTargetSession(sessions);
   const completedCount = sessions?.filter((s) => s.done).length ?? 0;
@@ -275,7 +297,7 @@ export default function ProgramDetailScreen() {
   return (
     <View className="bg-surface flex-1">
       <ScreenHeader backLabel="Programs" onBack={() => router.back()} />
-      {!program || !sessions ? (
+      {!ready || !program || !sessions ? (
         <ActivityIndicator
           color={colors.textTertiary}
           style={{ marginTop: 48 }}

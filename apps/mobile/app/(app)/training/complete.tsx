@@ -7,8 +7,9 @@ import {
   Slider,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { queryClient } from "@/src/lib/queryClient";
+import { sessionDetailQuery } from "@/src/queries/training";
 import { getLogsForCompletion } from "@/src/services/measurementLog.service";
-import { getSessionDetail } from "@/src/services/program.service";
 import {
   completeSession,
   getLastEffortRpe,
@@ -122,7 +123,8 @@ async function loadSummaryStats(
   athleteProfileId: string | undefined,
 ) {
   const [session, logs, lastRpe] = await Promise.all([
-    getSessionDetail(sessionId),
+    // Still cached from the player.
+    queryClient.fetchQuery(sessionDetailQuery(sessionId)),
     getLogsForCompletion(sessionCompletionId),
     athleteProfileId ? getLastEffortRpe(athleteProfileId) : null,
   ]);

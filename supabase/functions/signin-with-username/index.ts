@@ -71,22 +71,43 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  // Clearing the throttle is housekeeping the caller doesn't need to wait
+  // for — let it finish after the response when the runtime supports that.
   const clearThrottle = () =>
-    Promise.all([
-      admin.rpc("clear_signin_throttle", { p_key: userKey }),
-      admin.rpc("clear_signin_throttle", { p_key: ipKey }),
-    ]);
+    runAfterResponse(
+      Promise.all([
+        admin.rpc("clear_signin_throttle", { p_key: userKey }),
+        admin.rpc("clear_signin_throttle", { p_key: ipKey }),
+      ]),
+    );
 
-  // Step 1: resolve username → profile (service role bypasses RLS)
+  // Step 1: resolve username → profile (service role bypasses RLS). The full
+  // row comes back to a successful caller (it's their own profile — the same
+  // row they can select under RLS), saving the app a profile fetch.
   const { data: profile, error: profileError } = await admin
     .from("profiles")
-    .select("id, auth_user_id, has_real_email")
+    .select("*")
     .eq("username", username.trim().toLowerCase())
     .maybeSingle();
 
   if (profileError || !profile) {
     return json(200, { ok: false, error: "Invalid username or password" });
   }
+
+  // The primary (first-granted) role, fetched alongside the credential check
+  // and only ever returned once the password has been verified. Null on a
+  // lookup error — the app then loads it itself.
+  const primaryRolePromise = admin
+    .from("user_roles")
+    .select("role")
+    .eq("profile_id", profile.id)
+    .order("created_at", { ascending: true })
+    .limit(1)
+    .maybeSingle()
+    .then(
+      ({ data }) => (data?.role as string | undefined) ?? null,
+      () => null,
+    );
 
   // Step 2: get the auth user record to retrieve email (admin only — never
   // returned to the caller for unauthenticated requests)
@@ -157,7 +178,10 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  await clearThrottle();
+  const [primaryRole] = await Promise.all([
+    primaryRolePromise,
+    clearThrottle(),
+  ]);
 
   const isVerified =
     !profile.has_real_email || authUser.email_confirmed_at != null;
@@ -168,8 +192,25 @@ Deno.serve(async (req: Request) => {
     requires_verification: profile.has_real_email && !isVerified,
     email_for_otp:
       profile.has_real_email && !isVerified ? authUser.email : null,
+    profile,
+    primary_role: primaryRole,
   });
 });
+
+/** Hands `work` to EdgeRuntime.waitUntil so it can finish after the response
+ * is sent; awaits it where that isn't available. */
+async function runAfterResponse(work: Promise<unknown>): Promise<void> {
+  const runtime = (
+    globalThis as {
+      EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void };
+    }
+  ).EdgeRuntime;
+  if (runtime?.waitUntil) {
+    runtime.waitUntil(work);
+    return;
+  }
+  await work;
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {

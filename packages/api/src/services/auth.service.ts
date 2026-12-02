@@ -1,3 +1,4 @@
+import type { Profile, RoleType } from "@hooper/db";
 import type { Session } from "@supabase/supabase-js";
 import { getClient } from "../client";
 
@@ -39,7 +40,16 @@ function formatLocalDate(date: Date): string {
 
 export type SignInResult =
   | { ok: true; requiresVerification: true; email: string }
-  | { ok: true; requiresVerification: false; session: Session }
+  | {
+      ok: true;
+      requiresVerification: false;
+      session: Session;
+      /** The signed-in user's profile and primary role, when the edge
+       * function returned them — saves the caller fetching them itself.
+       * Null from an older deployment of the function. */
+      profile: Profile | null;
+      primaryRole: RoleType | null;
+    }
   | { ok: false; error: string };
 
 export async function signInWithUsername(
@@ -74,7 +84,13 @@ export async function signInWithUsername(
     return { ok: false, error: "Unable to sign in. Please try again." };
   }
 
-  return { ok: true, requiresVerification: false, session };
+  return {
+    ok: true,
+    requiresVerification: false,
+    session,
+    profile: (data.profile ?? null) as Profile | null,
+    primaryRole: (data.primary_role ?? null) as RoleType | null,
+  };
 }
 
 export async function signOut(): Promise<void> {

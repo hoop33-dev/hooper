@@ -18,23 +18,30 @@ type RawQuestion = FormQuestionRow & {
 type RawForm = FormRow & { form_questions: RawQuestion[] };
 
 /** The pre-session check-in form attached to a program, if any — a program
- * with no form_id skips straight from ProgramDetail to the session player. */
+ * with no form_id skips straight from ProgramDetail to the session player.
+ * Pass `knownFormId` (the program row's form_id, null included) when the
+ * caller already has it, to skip looking it up. */
 export async function getProgramForm(
   programId: string,
+  knownFormId?: string | null,
 ): Promise<FormWithQuestions | null> {
   const client = getClient();
-  const { data: program, error: programError } = await client
-    .from("programs")
-    .select("form_id")
-    .eq("id", programId)
-    .single();
-  if (programError) throw new Error(programError.message);
-  if (!program.form_id) return null;
+  let formId = knownFormId;
+  if (formId === undefined) {
+    const { data: program, error: programError } = await client
+      .from("programs")
+      .select("form_id")
+      .eq("id", programId)
+      .single();
+    if (programError) throw new Error(programError.message);
+    formId = program.form_id as string | null;
+  }
+  if (!formId) return null;
 
   const { data, error } = await client
     .from("forms")
     .select(`*, form_questions(${QUESTION_SELECT})`)
-    .eq("id", program.form_id)
+    .eq("id", formId)
     .single();
   if (error) throw new Error(error.message);
 

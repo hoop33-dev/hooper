@@ -2,7 +2,7 @@ import { ChevronIcon } from "@/src/components/dashboard/icons";
 import { BodySm, Caption, H4, Meta, Title } from "@/src/components/ui";
 import { colors, radii } from "@/src/constants/theme";
 import { sortByUnitTypePriority } from "@/src/constants/unitTypes";
-import { useReducedMotion } from "@/src/hooks/useReducedMotion";
+import { useCelebration } from "@/src/hooks/useCelebration";
 import {
   groupSetsByVariant,
   resolveGroupStyle,
@@ -11,13 +11,14 @@ import {
 import { exerciseMediaItems } from "@/src/lib/exerciseMedia";
 import type { AthleteBlockExercise, AthleteExercise } from "@hooper/api";
 import type { BlockExerciseMeasurementRow } from "@hooper/db";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, View } from "react-native";
 import Animated, {
+  cubicBezier,
   Easing,
-  interpolateColor,
   useAnimatedProps,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withDelay,
   withSequence,
@@ -31,6 +32,13 @@ import { useOpenValueEditor } from "./ValueEditorHost";
 import { ExerciseMediaViewer } from "./videoPlayer/ExerciseMediaViewer";
 
 const EASE_OUT = Easing.out(Easing.cubic);
+/** The same ease-out-cubic, for CSS transitions. */
+const EASE_OUT_CSS = cubicBezier(0.33, 1, 0.68, 1);
+
+// Performance: a session renders dozens of set rows at once, so a row holds
+// no animation state at rest. Its fade and value colour are CSS transitions
+// (no per-row hooks), and the one-shot completion effects — field flash,
+// done disc, tick redraw — mount only while they play (useCelebration).
 
 // Row (Part 1 baseline) — always plays, with or without reduced motion.
 const FIELD_TEXT_FADE_DURATION = 260;
@@ -71,22 +79,18 @@ const DOUBLE_TICK_FRONT_PATH = "M18.333 4L11 11.333L7.667 8";
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 
 /** Absolutely-positioned green pulse over a field, staggered by its index in
- * the row (Part 1 — "field settle"). Non-interactive, dropped under reduced
- * motion (the field's own 260ms colour transition still plays). */
-function FieldFlash({ done, index }: { done: boolean; index: number }) {
-  const reducedMotion = useReducedMotion();
+ * the row (Part 1 — "field settle"). Plays once on mount; FieldBox mounts it
+ * only for the completion moment, never under reduced motion (the field's
+ * own 260ms colour transition still plays). */
+function FieldFlashPulse({ index }: { index: number }) {
   const opacity = useSharedValue(0);
-  const prevDone = useRef(done);
 
   useEffect(() => {
-    if (done && !prevDone.current && !reducedMotion) {
-      opacity.value = withSequence(
-        withDelay(index * FLASH_STAGGER, withTiming(1, { duration: 0 })),
-        withTiming(0, { duration: FLASH_DURATION, easing: EASE_OUT }),
-      );
-    }
-    prevDone.current = done;
-  }, [done, index, reducedMotion, opacity]);
+    opacity.value = withSequence(
+      withDelay(index * FLASH_STAGGER, withTiming(1, { duration: 0 })),
+      withTiming(0, { duration: FLASH_DURATION, easing: EASE_OUT }),
+    );
+  }, [index, opacity]);
 
   const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
@@ -122,19 +126,15 @@ export function SetFieldRow({
   done: boolean;
   children: React.ReactNode;
 }) {
-  const opacity = useSharedValue(done ? ROW_FADE_OPACITY : 1);
-
-  useEffect(() => {
-    opacity.value = withTiming(done ? ROW_FADE_OPACITY : 1, {
-      duration: ROW_FADE_DURATION,
-      easing: EASE_OUT,
-    });
-  }, [done, opacity]);
-
-  const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
-
   return (
-    <Animated.View className="flex-row items-center gap-2" style={style}>
+    <Animated.View
+      className="flex-row items-center gap-2"
+      style={{
+        opacity: done ? ROW_FADE_OPACITY : 1,
+        transitionProperty: "opacity",
+        transitionDuration: ROW_FADE_DURATION,
+        transitionTimingFunction: EASE_OUT_CSS,
+      }}>
       {children}
     </Animated.View>
   );
@@ -142,31 +142,25 @@ export function SetFieldRow({
 
 /** The green disc behind the done-button's tick (Part 2 — "dot-to-tick
  * flip"): snaps in small, expands to fill the circle, holds, then fades out
- * in place. Dropped under reduced motion. */
-function DoneDisc({ done }: { done: boolean }) {
-  const reducedMotion = useReducedMotion();
-  const scale = useSharedValue(0);
+ * in place. Plays once on mount — SetDoneButton mounts it only for the
+ * completion moment, never under reduced motion. */
+function DoneDiscBurst() {
+  const scale = useSharedValue(0.18);
   const opacity = useSharedValue(0);
-  const prevDone = useRef(done);
 
   useEffect(() => {
-    if (done && !prevDone.current && !reducedMotion) {
-      scale.value = 0.18;
-      opacity.value = 0;
-      scale.value = withSequence(
-        withTiming(0.3, { duration: DISC_STEP1_DURATION, easing: EASE_OUT }),
-        withTiming(1, { duration: DISC_STEP2_DURATION, easing: EASE_OUT }),
-      );
-      opacity.value = withSequence(
-        withTiming(1, { duration: DISC_STEP1_DURATION, easing: EASE_OUT }),
-        withDelay(
-          DISC_STEP2_DURATION,
-          withTiming(0, { duration: DISC_STEP3_DURATION, easing: EASE_OUT }),
-        ),
-      );
-    }
-    prevDone.current = done;
-  }, [done, reducedMotion, scale, opacity]);
+    scale.value = withSequence(
+      withTiming(0.3, { duration: DISC_STEP1_DURATION, easing: EASE_OUT }),
+      withTiming(1, { duration: DISC_STEP2_DURATION, easing: EASE_OUT }),
+    );
+    opacity.value = withSequence(
+      withTiming(1, { duration: DISC_STEP1_DURATION, easing: EASE_OUT }),
+      withDelay(
+        DISC_STEP2_DURATION,
+        withTiming(0, { duration: DISC_STEP3_DURATION, easing: EASE_OUT }),
+      ),
+    );
+  }, [scale, opacity]);
 
   const style = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -192,56 +186,59 @@ function DoneDisc({ done }: { done: boolean }) {
   );
 }
 
-/** The done-button's check mark: always fully drawn at rest (orange before
- * completion, green after), but on the false→true flip it re-draws itself
- * under a scale pop — the "confirmation stamp" moment that lands as the
- * disc behind it fades out. Dropped under reduced motion, in which case it
- * just appears at its resting state instantly. Kept separate from the
- * shared CheckIcon (used elsewhere with no animation). */
-function AnimatedCheckTick({
-  done,
-  size,
-  color,
-}: {
-  done: boolean;
-  size: number;
-  color: string;
-}) {
-  const reducedMotion = useReducedMotion();
-  const scale = useSharedValue(1);
-  const opacity = useSharedValue(1);
-  const strokeOffset = useSharedValue(0);
-  const prevDone = useRef(done);
+/** The done-button's check mark at rest: fully drawn, orange before
+ * completion and green after. */
+function CheckTick({ size, color }: { size: number; color: string }) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${TICK_VIEWBOX} ${TICK_VIEWBOX}`}
+      fill="none">
+      <Path
+        d={TICK_PATH}
+        stroke={color}
+        strokeWidth={2.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+/** The check mark's completion moment: re-draws itself under a scale pop —
+ * the "confirmation stamp" that lands as the disc behind it fades out. Plays
+ * once on mount and ends exactly as CheckTick looks, which replaces it when
+ * the moment is over. Kept separate from the shared CheckIcon (used
+ * elsewhere with no animation). */
+function CheckTickStamp({ size, color }: { size: number; color: string }) {
+  const scale = useSharedValue(0.35);
+  const opacity = useSharedValue(0);
+  const strokeOffset = useSharedValue(TICK_PATH_LENGTH);
 
   useEffect(() => {
-    if (done && !prevDone.current && !reducedMotion) {
-      scale.value = 0.35;
-      opacity.value = 0;
-      strokeOffset.value = TICK_PATH_LENGTH;
-      scale.value = withDelay(
-        TICK_SCALE_DELAY,
-        withSequence(
-          withTiming(1.12, {
-            duration: TICK_SCALE_DURATION * 0.6,
-            easing: EASE_OUT,
-          }),
-          withTiming(1, {
-            duration: TICK_SCALE_DURATION * 0.4,
-            easing: EASE_OUT,
-          }),
-        ),
-      );
-      opacity.value = withDelay(
-        TICK_SCALE_DELAY,
-        withTiming(1, { duration: TICK_OPACITY_DURATION, easing: EASE_OUT }),
-      );
-      strokeOffset.value = withDelay(
-        TICK_STROKE_DELAY,
-        withTiming(0, { duration: TICK_STROKE_DURATION, easing: EASE_OUT }),
-      );
-    }
-    prevDone.current = done;
-  }, [done, reducedMotion, scale, opacity, strokeOffset]);
+    scale.value = withDelay(
+      TICK_SCALE_DELAY,
+      withSequence(
+        withTiming(1.12, {
+          duration: TICK_SCALE_DURATION * 0.6,
+          easing: EASE_OUT,
+        }),
+        withTiming(1, {
+          duration: TICK_SCALE_DURATION * 0.4,
+          easing: EASE_OUT,
+        }),
+      ),
+    );
+    opacity.value = withDelay(
+      TICK_SCALE_DELAY,
+      withTiming(1, { duration: TICK_OPACITY_DURATION, easing: EASE_OUT }),
+    );
+    strokeOffset.value = withDelay(
+      TICK_STROKE_DELAY,
+      withTiming(0, { duration: TICK_STROKE_DURATION, easing: EASE_OUT }),
+    );
+  }, [scale, opacity, strokeOffset]);
 
   const containerStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
@@ -271,6 +268,12 @@ function AnimatedCheckTick({
     </Animated.View>
   );
 }
+
+/** Long enough for the slowest one-shot to finish: the tick's stroke
+ * (delay + duration) and the last field's staggered flash. */
+const TICK_CELEBRATION_MS = TICK_STROKE_DELAY + TICK_STROKE_DURATION + 40;
+const FLASH_CELEBRATION_MS = (index: number) =>
+  index * FLASH_STAGGER + FLASH_DURATION + 40;
 
 function DoubleCheckIcon({ size, color }: { size: number; color: string }) {
   return (
@@ -452,26 +455,6 @@ function ExerciseHeader({
  * inline-edit version: the same commit() reverts invalid input and there's
  * no separate cancel — the sheet's Done button and backdrop/back dismissal
  * all just call it, same as blur used to. */
-// The value colour cross-fades to its dimmer completed shade over 260ms —
-// always plays, reduced motion or not (see FieldFlash for the effect layer
-// on top of this baseline transition).
-function useFieldTextStyle(done: boolean) {
-  const textFade = useSharedValue(done ? 1 : 0);
-  useEffect(() => {
-    textFade.value = withTiming(done ? 1 : 0, {
-      duration: FIELD_TEXT_FADE_DURATION,
-      easing: EASE_OUT,
-    });
-  }, [done, textFade]);
-  return useAnimatedStyle(() => ({
-    color: interpolateColor(
-      textFade.value,
-      [0, 1],
-      [colors.textPrimary, colors.textSecondary],
-    ),
-  }));
-}
-
 export function FieldBox({
   unitType,
   value,
@@ -494,7 +477,12 @@ export function FieldBox({
   onApplyForward?: (value: number) => void;
 }) {
   const openEditor = useOpenValueEditor();
-  const textStyle = useFieldTextStyle(done);
+  const reducedMotion = useReducedMotion();
+  const flash = useCelebration(
+    done,
+    !reducedMotion,
+    FLASH_CELEBRATION_MS(index),
+  );
   const display = value !== undefined ? String(value) : "";
 
   return (
@@ -522,20 +510,27 @@ export function FieldBox({
         minimumFontScale={0.7}>
         {unitType}
       </Meta>
+      {/* The value colour cross-fades to its dimmer completed shade over
+       * 260ms — always plays, reduced motion or not (the flash is the
+       * effect layer on top). */}
       <Animated.Text
-        style={[
-          {
-            fontFamily: "BarlowCondensed-ExtraBold",
-            fontSize: 20,
-            lineHeight: 20 * 1.15,
-            letterSpacing: 20 * 0.02,
-            color: display ? undefined : colors.textDisabled,
-          },
-          display ? textStyle : undefined,
-        ]}>
+        style={{
+          fontFamily: "BarlowCondensed-ExtraBold",
+          fontSize: 20,
+          lineHeight: 20 * 1.15,
+          letterSpacing: 20 * 0.02,
+          color: !display
+            ? colors.textDisabled
+            : done
+              ? colors.textSecondary
+              : colors.textPrimary,
+          transitionProperty: "color",
+          transitionDuration: FIELD_TEXT_FADE_DURATION,
+          transitionTimingFunction: EASE_OUT_CSS,
+        }}>
         {display || "—"}
       </Animated.Text>
-      <FieldFlash done={done} index={index} />
+      {flash !== null ? <FieldFlashPulse key={flash} index={index} /> : null}
     </Pressable>
   );
 }
@@ -545,8 +540,8 @@ export function FieldBox({
  * whole right-hand column, not just the 38px circle itself (which was easy
  * for a thumb to miss by a few pixels and land on nothing). Once done, the
  * orange fill/border drop away and it's a bare green tick — the "dot-to-tick
- * flip" (DoneDisc + AnimatedCheckTick) plays behind/on it as the confirmation
- * moment. */
+ * flip" (DoneDiscBurst + CheckTickStamp) plays behind/on it as the
+ * confirmation moment. */
 export function SetDoneButton({
   done,
   onPress,
@@ -554,6 +549,9 @@ export function SetDoneButton({
   done: boolean;
   onPress: () => void;
 }) {
+  const reducedMotion = useReducedMotion();
+  const celebration = useCelebration(done, !reducedMotion, TICK_CELEBRATION_MS);
+  const tickColor = done ? colors.success : colors.brandOrange;
   return (
     <Pressable
       onPress={onPress}
@@ -575,12 +573,12 @@ export function SetDoneButton({
           backgroundColor: done ? "transparent" : "rgba(241,88,37,0.1)",
           borderColor: done ? "transparent" : "rgba(241,88,37,0.28)",
         }}>
-        <DoneDisc done={done} />
-        <AnimatedCheckTick
-          done={done}
-          size={12}
-          color={done ? colors.success : colors.brandOrange}
-        />
+        {celebration !== null ? <DoneDiscBurst key={celebration} /> : null}
+        {celebration !== null ? (
+          <CheckTickStamp key={celebration} size={12} color={tickColor} />
+        ) : (
+          <CheckTick size={12} color={tickColor} />
+        )}
       </View>
     </Pressable>
   );

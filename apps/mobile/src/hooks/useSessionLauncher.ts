@@ -1,3 +1,4 @@
+import { perfMark, perfStart, perfStep } from "@/src/lib/perfTrace";
 import { handOffCompletion } from "@/src/queries/training";
 import {
   getInProgressCompletion,
@@ -35,7 +36,13 @@ async function routeToFreshSession(
     });
     return;
   }
-  handOffCompletion(await startOrResumeSession(sessionId, athleteProfileId));
+  handOffCompletion(
+    await perfStep(
+      "startOrResumeSession",
+      startOrResumeSession(sessionId, athleteProfileId),
+    ),
+  );
+  perfMark("navigating to player");
   routeToPlayer(router, sessionId);
 }
 
@@ -64,10 +71,11 @@ export function useSessionLauncher(
     if (!athleteProfileId || !program || inFlight.current) return;
     inFlight.current = true;
     setStarting(true);
+    perfStart("start tapped (preview)");
     try {
-      const existing = await getInProgressCompletion(
-        sessionId,
-        athleteProfileId,
+      const existing = await perfStep(
+        "getInProgressCompletion",
+        getInProgressCompletion(sessionId, athleteProfileId),
       );
       if (existing) {
         resumable.current = existing;

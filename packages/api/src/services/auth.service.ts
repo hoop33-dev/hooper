@@ -38,6 +38,32 @@ function formatLocalDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+// The sign-in edge function takes seconds to cold-start, which used to land
+// on the Sign in tap. Pinging it when the splash / sign-in screen opens boots
+// it while the athlete is still typing. At most once a minute — a warm
+// function stays up well past that.
+const WARM_INTERVAL_MS = 60_000;
+let lastWarmAt = 0;
+
+/** Fire-and-forget: boots the sign-in edge function ahead of the real call.
+ * Never throws; a failed ping just means the sign-in pays the cold start. */
+export function warmSignIn(): void {
+  const now = Date.now();
+  if (now - lastWarmAt < WARM_INTERVAL_MS) return;
+  lastWarmAt = now;
+  void pingSignIn();
+}
+
+async function pingSignIn(): Promise<void> {
+  try {
+    await getClient().functions.invoke("signin-with-username", {
+      method: "GET",
+    });
+  } catch {
+    // Best effort only.
+  }
+}
+
 export type SignInResult =
   | { ok: true; requiresVerification: true; email: string }
   | {

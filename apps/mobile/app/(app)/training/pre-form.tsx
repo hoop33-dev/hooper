@@ -20,6 +20,7 @@ import {
   SkeletonGroup,
   SkeletonText,
 } from "@/src/components/ui";
+import { perfMark, perfStart, perfStep } from "@/src/lib/perfTrace";
 import { queryClient } from "@/src/lib/queryClient";
 import {
   handOffCompletion,
@@ -393,14 +394,19 @@ export default function PreSessionFormScreen() {
   async function handleSubmit() {
     if (!profile || !form || !answers || submitting) return;
     setSubmitting(true);
+    perfStart("check-in submitted");
     try {
       handOffCompletion(
-        await submitPreSessionForm(sessionId, profile.id, form.id, answers),
+        await perfStep(
+          "submitPreSessionForm",
+          submitPreSessionForm(sessionId, profile.id, form.id, answers),
+        ),
       );
       // Next check-in pre-fills from these answers.
       void queryClient.invalidateQueries({
         queryKey: lastFormResponseQuery(profile.id, form.id).queryKey,
       });
+      perfMark("navigating to player");
       router.replace({
         pathname: "/(app)/training/play",
         params: { sessionId },

@@ -19,6 +19,7 @@ import {
 import { colors } from "@/src/constants/theme";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
 import { useRefetchOnFocus } from "@/src/hooks/useRefetchOnFocus";
+import { perfStart } from "@/src/lib/perfTrace";
 import { athleteHomeQuery, prefetchFromHome } from "@/src/queries/training";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { AthleteProgramCard as AthleteProgramCardData } from "@hooper/api";
@@ -158,6 +159,7 @@ export default function PlayerDashboard() {
   }
 
   function resumeSession(sessionId: string) {
+    perfStart("resume tapped");
     router.push({
       pathname: "/(app)/training/play",
       params: { sessionId },

@@ -15,11 +15,12 @@ import {
   useSessionPlayer,
   type SetsByBlockExercise,
 } from "@/src/hooks/useSessionPlayer";
+import { perfMark } from "@/src/lib/perfTrace";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { AthleteSessionDetail } from "@hooper/api";
 import type { SessionCompletionRow } from "@hooper/db";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
@@ -125,6 +126,22 @@ function PlayerConfirmSheets({
   );
 }
 
+/** TEMPORARY (perfTrace): when the player screen mounts, and when its full
+ * content has committed and then painted. */
+function usePerfRenderMarks(ready: boolean) {
+  useEffect(() => {
+    perfMark("player screen mounted (skeleton)");
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    perfMark("player content committed");
+    const frame = requestAnimationFrame(() =>
+      perfMark("player content painted (next frame)"),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [ready]);
+}
+
 function PlayerLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <View className="bg-surface flex-1 items-center justify-center px-8">
@@ -149,6 +166,7 @@ export default function SessionPlayerScreen() {
   const { session, completion, blockIdx, setsState } = player;
   const curBlock = session?.blocks[blockIdx] ?? null;
   const blockScrollX = useSharedValue(0);
+  usePerfRenderMarks(!!session && !!completion);
 
   if (player.loadError) {
     return <PlayerLoadError onRetry={player.retryLoad} />;

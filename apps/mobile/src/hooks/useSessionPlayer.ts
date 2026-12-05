@@ -6,15 +6,20 @@ import {
   loggedExerciseId,
   resolveSetExercise,
 } from "@/src/lib/blockExerciseDisplay";
+import { perfMark, perfStep } from "@/src/lib/perfTrace";
+import { queryClient } from "@/src/lib/queryClient";
 import {
-  buildPrefillMap,
+  sessionDetailQuery,
+  sessionPrefillQuery,
+  takeHandedOffCompletion,
+} from "@/src/queries/training";
+import {
   getLogsForCompletion,
   markSetPending,
   prefillKey,
   upsertSetLog,
 } from "@/src/services/measurementLog.service";
 import {
-  getSessionDetail,
   type AthleteBlock,
   type AthleteBlockExercise,
   type AthleteSessionDetail,
@@ -135,19 +140,53 @@ export function isBlockDone(
   );
 }
 
+/** The in-progress attempt — handed over, or fetched/created here when the
+ * player was opened some other way — and its logged sets. */
+async function loadAttempt(sessionId: string, athleteProfileId: string) {
+  const handedOff = takeHandedOffCompletion(sessionId);
+  perfMark(handedOff ? "attempt: handed over" : "attempt: fetching");
+  const completion =
+    handedOff ??
+    (await perfStep(
+      "attempt: startOrResumeSession",
+      startOrResumeSession(sessionId, athleteProfileId),
+    ));
+  const logs = await perfStep(
+    "attempt: getLogsForCompletion",
+    getLogsForCompletion(completion.id),
+  );
+  return { completion, logs };
+}
+
 async function loadSessionPlayerData(
   sessionId: string,
   athleteProfileId: string,
 ) {
-  const [completion, session] = await Promise.all([
-    startOrResumeSession(sessionId, athleteProfileId),
-    getSessionDetail(sessionId),
+  // Everything here runs at once. The tree and the pre-fill values are
+  // normally still cached from the preview / check-in, and the attempt is
+  // usually handed over by whichever screen just started or resumed it —
+  // leaving the attempt's logs as the only request the player waits on.
+  perfMark(
+    `load start (tree cached: ${!!queryClient.getQueryData(sessionDetailQuery(sessionId).queryKey)}, prefill cached: ${!!queryClient.getQueryData(sessionPrefillQuery(athleteProfileId, sessionId).queryKey)})`,
+  );
+  const [{ completion, logs }, session, prefill] = await Promise.all([
+    loadAttempt(sessionId, athleteProfileId),
+    perfStep(
+      "session tree",
+      queryClient.fetchQuery(sessionDetailQuery(sessionId)),
+    ),
+    perfStep(
+      "prefill",
+      queryClient.fetchQuery(sessionPrefillQuery(athleteProfileId, sessionId)),
+    ),
   ]);
-  const [logs, prefill] = await Promise.all([
-    getLogsForCompletion(completion.id),
-    buildPrefillMap(athleteProfileId, session),
-  ]);
+  perfMark("all data in");
+  // Single use: once this attempt logs sets, these "last values" are stale.
+  queryClient.removeQueries({
+    queryKey: sessionPrefillQuery(athleteProfileId, sessionId).queryKey,
+  });
   const setsState = buildInitialSetsState(session, logs, prefill);
+  perfMark("sets state built");
   const firstIncomplete = session.blocks.findIndex(
     (b) => !isBlockDone(b, setsState),
   );
@@ -634,6 +673,7 @@ function useInitialSessionLoad(params: {
         setSession(data.session);
         commitSetsState(data.setsState);
         setBlockIdx(data.blockIdx);
+        perfMark("state committed (render starts)");
       } catch (e) {
         if (cancelled) return;
         // Without this the screen sits on a bare spinner forever with no way

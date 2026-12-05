@@ -1,5 +1,27 @@
 import { Stack } from "expo-router";
 
+// Drill-in screens use a quick cross-fade rather than a slide — the native
+// push (iOS default ~350ms; `slide_from_right` falls back to it there) felt
+// sluggish. `animationDuration` only applies on iOS; Android's native fade
+// is fixed at 150ms by react-native-screens.
+const PUSH_OPTIONS = {
+  animation: "fade",
+  animationDuration: 100,
+} as const;
+
+const PUSH_SCREENS = [
+  "profile-settings",
+  "security",
+  "security-verify",
+  "security-new-password",
+  "parent/view-as-child",
+  "training/program",
+  "training/preview",
+  "training/pre-form",
+  "training/play",
+  "training/complete",
+];
+
 export default function AppLayout() {
   return (
     <Stack
@@ -8,46 +30,9 @@ export default function AppLayout() {
         contentStyle: { backgroundColor: "#1A1718" },
         animation: "none",
       }}>
-      <Stack.Screen
-        name="profile-settings"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="security"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="security-verify"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="security-new-password"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="parent/view-as-child"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="training/program"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="training/preview"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="training/pre-form"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="training/play"
-        options={{ animation: "slide_from_right" }}
-      />
-      <Stack.Screen
-        name="training/complete"
-        options={{ animation: "slide_from_right" }}
-      />
+      {PUSH_SCREENS.map((name) => (
+        <Stack.Screen key={name} name={name} options={PUSH_OPTIONS} />
+      ))}
     </Stack>
   );
 }

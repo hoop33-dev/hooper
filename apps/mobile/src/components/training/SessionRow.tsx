@@ -1,6 +1,13 @@
 import { CheckIcon, ChevronIcon } from "@/src/components/dashboard/icons";
-import { Meta, MicroLabel, Title } from "@/src/components/ui";
+import {
+  Meta,
+  MicroLabel,
+  Skeleton,
+  SkeletonText,
+  Title,
+} from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { formatElapsed } from "@/src/lib/formatElapsed";
 import type { AthleteSessionListItem } from "@hooper/api";
 import { Pressable, View } from "react-native";
 
@@ -34,21 +41,6 @@ function formatDuration(seconds: number | null): string | null {
   if (seconds === null) return null;
   const minutes = Math.round(seconds / 60);
   return `${minutes < 1 ? "<1" : minutes} min`;
-}
-
-/** "started x ago" phrasing for an in-progress session row. */
-function formatElapsed(startedAt: string): string {
-  const minutes = Math.max(
-    1,
-    Math.round((Date.now() - new Date(startedAt).getTime()) / 60_000),
-  );
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"}`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? "" : "s"}`;
-  const weeks = Math.round(days / 7);
-  return `${weeks} week${weeks === 1 ? "" : "s"}`;
 }
 
 function cardStyle(highlighted: boolean, done: boolean) {
@@ -163,5 +155,21 @@ export function SessionRow({ session, onPress }: SessionRowProps) {
 
       <TrailingAffordance highlighted={highlighted} active={active} />
     </Pressable>
+  );
+}
+
+/** SessionRow's shape while the program's session list loads. */
+export function SessionRowSkeleton() {
+  return (
+    <View
+      className="mb-3 flex-row items-center gap-3.5 rounded-2xl border px-4 py-4"
+      style={cardStyle(false, false)}>
+      <Skeleton width={36} height={36} radius={18} onCard />
+      <View className="flex-1">
+        <SkeletonText variant="title" width="55%" onCard />
+        <SkeletonText variant="meta" width="30%" onCard className="mt-1" />
+      </View>
+      <ChevronIcon size={16} color={colors.textDisabled} />
+    </View>
   );
 }

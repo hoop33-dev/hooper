@@ -4,11 +4,16 @@ import {
   H2,
   Meta,
   RowTitle,
+  Skeleton,
+  SkeletonButton,
+  SkeletonGroup,
+  SkeletonText,
   Slider,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { queryClient } from "@/src/lib/queryClient";
+import { sessionDetailQuery } from "@/src/queries/training";
 import { getLogsForCompletion } from "@/src/services/measurementLog.service";
-import { getSessionDetail } from "@/src/services/program.service";
 import {
   completeSession,
   getLastEffortRpe,
@@ -114,6 +119,57 @@ function RpeCard({
   );
 }
 
+/** While the attempt is being finalised: the static celebration renders for
+ * real straight away; the session name, stats, effort card and Done button
+ * are skeletons in their exact places. */
+function CompleteSkeleton() {
+  return (
+    <SkeletonGroup className="bg-surface flex-1 px-6">
+      <View className="flex-1 items-center justify-center">
+        <SuccessBadge />
+        <H2 className="mb-1">Session done.</H2>
+        <SkeletonText variant="caption" width={140} className="mb-7" />
+        <View className="bg-surface-2 mb-5 w-full flex-row overflow-hidden rounded-2xl">
+          {[0, 1, 2].map((i) => (
+            <View
+              key={i}
+              className="border-border-subtle flex-1 items-center py-4"
+              style={{ borderRightWidth: i < 2 ? 1 : 0 }}>
+              <SkeletonText variant="h2" width={44} onCard />
+              <SkeletonText
+                variant="caption"
+                width={52}
+                onCard
+                className="mt-0.5"
+              />
+            </View>
+          ))}
+        </View>
+        <View className="bg-surface-2 border-border-subtle w-full rounded-2xl border px-4.5 py-4">
+          <SkeletonText
+            variant="rowTitle"
+            width="45%"
+            onCard
+            className="mb-0.5"
+          />
+          <SkeletonText variant="meta" width="65%" onCard className="mb-3" />
+          <View style={{ height: 34 }} />
+          <View className="justify-center" style={{ height: 32 }}>
+            <Skeleton height={4} radius={2} onCard />
+          </View>
+          <View className="mt-2 flex-row items-center justify-between">
+            <SkeletonText variant="caption" width={10} onCard />
+            <SkeletonText variant="caption" width={16} onCard />
+          </View>
+        </View>
+      </View>
+      <View className="pb-9">
+        <SkeletonButton />
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 type SessionStats = { sets: number; exercises: number };
 
 async function loadSummaryStats(
@@ -122,7 +178,8 @@ async function loadSummaryStats(
   athleteProfileId: string | undefined,
 ) {
   const [session, logs, lastRpe] = await Promise.all([
-    getSessionDetail(sessionId),
+    // Still cached from the player.
+    queryClient.fetchQuery(sessionDetailQuery(sessionId)),
     getLogsForCompletion(sessionCompletionId),
     athleteProfileId ? getLastEffortRpe(athleteProfileId) : null,
   ]);
@@ -265,13 +322,7 @@ export default function SessionCompleteScreen() {
     );
   }
 
-  if (!completion) {
-    return (
-      <View className="bg-surface flex-1 items-center justify-center">
-        <ActivityIndicator color={colors.textTertiary} />
-      </View>
-    );
-  }
+  if (!completion) return <CompleteSkeleton />;
 
   return (
     <View className="bg-surface flex-1 px-6">

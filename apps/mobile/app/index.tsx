@@ -1,7 +1,7 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { styled } from "nativewind";
-import { type ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { ImageBackground, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -12,6 +12,7 @@ import {
 } from "@/src/components/splash/illustrations";
 import { Body, Button, Carousel, H2, Label, Logo } from "@/src/components/ui";
 import { shadows } from "@/src/constants/theme";
+import { warmSignIn } from "@/src/services/auth.service";
 
 const StyledImageBackground = styled(ImageBackground);
 const StyledSafeAreaView = styled(SafeAreaView);
@@ -53,6 +54,11 @@ const SLIDES: Slide[] = [
 
 export default function SplashScreen() {
   const router = useRouter();
+
+  // Boot the sign-in function now so the Sign in tap doesn't wait on it.
+  useEffect(() => {
+    warmSignIn();
+  }, []);
 
   return (
     <StyledImageBackground

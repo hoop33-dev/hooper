@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { styled } from "nativewind";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   View,
@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import {
   KeyboardAwareScrollView,
+  KeyboardController,
   KeyboardStickyView,
 } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -25,7 +26,7 @@ import {
   TextButton,
 } from "@/src/components/ui";
 import { shadows } from "@/src/constants/theme";
-import { signInWithUsername } from "@/src/services/auth.service";
+import { signInWithUsername, warmSignIn } from "@/src/services/auth.service";
 import { useAuthStore } from "@/src/stores/auth.store";
 
 const StyledSafeAreaView = styled(SafeAreaView);
@@ -34,6 +35,12 @@ export default function LoginScreen() {
   const router = useRouter();
   const { signInComplete, setVerificationPending } = useAuthStore();
   const passwordRef = useRef<RNTextInput>(null);
+
+  // Also from here, for anyone who lands on sign-in without the splash
+  // (e.g. after signing out). No-op if the splash just did it.
+  useEffect(() => {
+    warmSignIn();
+  }, []);
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -62,6 +69,9 @@ export default function LoginScreen() {
   async function handleSignIn() {
     setSubmitError("");
     if (!validate()) return;
+    // Out of the way while signing in; left up on a validation error so the
+    // field can be fixed straight away.
+    void KeyboardController.dismiss();
     setIsSubmitting(true);
 
     const result = await signInWithUsername(username.trim(), password);
@@ -83,7 +93,10 @@ export default function LoginScreen() {
     }
 
     try {
-      await signInComplete(result.session);
+      await signInComplete(result.session, {
+        profile: result.profile,
+        primaryRole: result.primaryRole,
+      });
       // isSubmitting intentionally not reset — guard navigates away and screen unmounts.
     } catch {
       setIsSubmitting(false);

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { ActivityIndicator, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 
 import { Avatar } from "@/src/components/dashboard";
 import { LockIcon } from "@/src/components/dashboard/icons";
@@ -10,10 +10,12 @@ import {
   Meta,
   Overline,
   ScreenHeader,
+  Skeleton,
+  SkeletonGroup,
+  SkeletonText,
   Title,
 } from "@/src/components/ui";
 import { roleConfig } from "@/src/constants/roles";
-import { colors } from "@/src/constants/theme";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
 
 function DetailRow({
@@ -31,6 +33,42 @@ function DetailRow({
       <Caption className="text-text-tertiary mb-0.5">{label}</Caption>
       <Lead>{value}</Lead>
     </View>
+  );
+}
+
+/** DetailRow's shape. */
+function DetailRowSkeleton({ className }: { className?: string }) {
+  return (
+    <View
+      className={`border-border-subtle bg-surface-2 rounded-2xl border px-4 py-3 ${className ?? ""}`}>
+      <SkeletonText variant="caption" width="40%" onCard className="mb-0.5" />
+      <SkeletonText variant="lead" width="60%" onCard />
+    </View>
+  );
+}
+
+/** The read-only profile before the user is known, matching its greyed
+ * layout: avatar and name, then the details grid. */
+function ProfileDetailsSkeleton() {
+  return (
+    <SkeletonGroup>
+      <View className="items-center px-5 py-7">
+        <Skeleton width={92} height={92} radius={46} />
+        <SkeletonText variant="title" width={150} className="mt-3.5 mb-0.5" />
+        <SkeletonText variant="meta" width={90} />
+      </View>
+      <View className="px-5">
+        <SkeletonText variant="overline" width={60} className="mb-3.5" />
+        <View className="gap-2">
+          <View className="flex-row gap-2">
+            <DetailRowSkeleton className="flex-1" />
+            <DetailRowSkeleton className="flex-1" />
+          </View>
+          <DetailRowSkeleton />
+          <DetailRowSkeleton />
+        </View>
+      </View>
+    </SkeletonGroup>
   );
 }
 
@@ -109,10 +147,7 @@ export default function ProfileSettingsScreen() {
             </View>
           </View>
         ) : (
-          <ActivityIndicator
-            color={colors.textTertiary}
-            style={{ marginTop: 40 }}
-          />
+          <ProfileDetailsSkeleton />
         )}
       </ScrollView>
     </View>

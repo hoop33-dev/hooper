@@ -200,6 +200,20 @@ const SCALE = {
 } as const satisfies Record<string, Spec>;
 
 type Variant = keyof typeof SCALE;
+export type TypeVariant = Variant;
+
+/** A type-scale entry's font size and line height — for placeholders
+ * (skeletons) that need to occupy exactly one line of that text. */
+export function typeMetrics(variant: Variant): {
+  fontSize: number;
+  lineHeight: number;
+} {
+  const spec: Spec = SCALE[variant];
+  return {
+    fontSize: spec.fontSize,
+    lineHeight: spec.lineHeight ?? spec.fontSize * 1.2,
+  };
+}
 
 type TypographyProps = TextProps & { className?: string };
 

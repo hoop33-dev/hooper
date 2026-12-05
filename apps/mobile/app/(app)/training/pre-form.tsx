@@ -5,24 +5,37 @@ import {
   type FormAnswerValue,
 } from "@/src/components/forms/FormQuestionField";
 import {
+  SessionSummaryHeader,
+  SessionSummaryHeaderSkeleton,
+} from "@/src/components/training/SessionSummaryHeader";
+import {
   Button,
   Caption,
   H2,
   Lead,
   RowTitle,
   ScreenHeader,
+  Skeleton,
+  SkeletonButton,
+  SkeletonGroup,
+  SkeletonText,
 } from "@/src/components/ui";
-import { colors } from "@/src/constants/theme";
+import { perfMark, perfStart, perfStep } from "@/src/lib/perfTrace";
+import { queryClient } from "@/src/lib/queryClient";
 import {
-  getLastFormResponse,
-  getProgramForm,
-  submitPreSessionForm,
-} from "@/src/services/formResponse.service";
+  handOffCompletion,
+  lastFormResponseQuery,
+  programFormQuery,
+  sessionDetailQuery,
+} from "@/src/queries/training";
+import { submitPreSessionForm } from "@/src/services/formResponse.service";
+import { type AthleteSessionDetail } from "@/src/services/program.service";
 import { startOrResumeSession } from "@/src/services/sessionCompletion.service";
 import { useAuthStore } from "@/src/stores/auth.store";
 import type { FormQuestionWithOptions, FormWithQuestions } from "@hooper/db";
+import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import {
   KeyboardAwareScrollView,
@@ -114,6 +127,87 @@ function QuestionListItem({
   );
 }
 
+/** Which session this check-in is for, and what it is. Shown from cache the
+ * moment the screen opens — it's the same header the preview just showed. */
+function PreSessionFormIntro({
+  session,
+}: {
+  session: AthleteSessionDetail | undefined;
+}) {
+  return (
+    <View className="px-5 pb-2">
+      <View className="mb-6">
+        {session ? (
+          <SessionSummaryHeader session={session} />
+        ) : (
+          <SessionSummaryHeaderSkeleton />
+        )}
+      </View>
+      <H2 className="mb-1">Before you start</H2>
+      <Caption>A few quick questions for your coach</Caption>
+    </View>
+  );
+}
+
+/** The intro before the form is known: header, title and subtitle bars. */
+function PreSessionFormIntroSkeleton() {
+  return (
+    <View className="px-5 pb-2">
+      <View className="mb-6">
+        <SessionSummaryHeaderSkeleton />
+      </View>
+      <SkeletonText variant="h2" width="55%" className="mb-1" />
+      <SkeletonText variant="caption" width="50%" />
+    </View>
+  );
+}
+
+/** The question list and submit footer while the form or the previous
+ * answers load — numbered prompt line over a field, per question. */
+function QuestionsSkeleton({ count }: { count: number }) {
+  return (
+    <>
+      <View className="flex-1 overflow-hidden px-5 pt-4">
+        {Array.from({ length: Math.min(count, 5) }, (_, i) => (
+          <View key={i} className="mb-6">
+            <View className="mb-3 flex-row items-center gap-1.5">
+              <SkeletonText variant="lead" width={14} />
+              <SkeletonText variant="rowTitle" width="65%" />
+            </View>
+            <Skeleton height={48} className="rounded-xl" radius={12} />
+          </View>
+        ))}
+      </View>
+      <View className="border-border-subtle bg-surface border-t px-5 pt-3 pb-8">
+        <SkeletonButton />
+      </View>
+    </>
+  );
+}
+
+/** Until the form and the previous answers are in: the real intro once the
+ * form is known to have questions, skeletons for everything else. Also what
+ * shows for the instant before a form-less session redirects to the player. */
+function PreSessionFormLoading({
+  form,
+  session,
+}: {
+  form: FormWithQuestions | null | undefined;
+  session: AthleteSessionDetail | undefined;
+}) {
+  const questionCount = form?.questions.length ?? 0;
+  return (
+    <SkeletonGroup className="flex-1">
+      {questionCount > 0 ? (
+        <PreSessionFormIntro session={session} />
+      ) : (
+        <PreSessionFormIntroSkeleton />
+      )}
+      <QuestionsSkeleton count={questionCount || 3} />
+    </SkeletonGroup>
+  );
+}
+
 function PreSessionFormBody({
   form,
   answers,
@@ -137,10 +231,6 @@ function PreSessionFormBody({
 
   return (
     <>
-      <View className="px-5 pb-2">
-        <H2 className="mb-1">Before you start</H2>
-        <Caption>A few quick questions for your coach</Caption>
-      </View>
       <KeyboardAwareScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -180,70 +270,112 @@ function PreSessionFormBody({
   );
 }
 
-/** Loads the program's check-in form plus the athlete's last response, or
- * redirects straight into the player when there's no form. Any failure
- * (offline, 5xx on either query) surfaces as `loadError` with a `retry` —
- * an unhandled rejection here would otherwise strand the athlete on the
- * spinner, unable to start the session. */
+/** Seeds the answers once from the form and the athlete's last response
+ * (prefetched by the preview, so usually already here). A failed
+ * last-response lookup seeds without prior answers rather than blocking the
+ * check-in — pre-fill is a convenience. */
+function useSeededAnswers(
+  form: FormWithQuestions | null | undefined,
+  athleteProfileId: string | undefined,
+) {
+  const formId = form && form.questions.length > 0 ? form.id : null;
+  const last = useQuery({
+    ...lastFormResponseQuery(athleteProfileId ?? "", formId ?? ""),
+    enabled: !!formId && !!athleteProfileId,
+  });
+  const [answers, setAnswers] = useState<Answers | null>(null);
+  const lastSettled = last.data !== undefined || last.isError;
+  useEffect(() => {
+    if (answers !== null || !form || !formId || !lastSettled) return;
+    setAnswers(buildInitialAnswers(form, last.data ?? null));
+  }, [answers, form, formId, lastSettled, last.data]);
+  return [answers, setAnswers] as const;
+}
+
+/** With no check-in to fill in (no form, or one without questions), starts
+ * the session and goes straight to the player. */
+function useSkipWithoutForm(
+  form: FormWithQuestions | null | undefined,
+  sessionId: string,
+  athleteProfileId: string | undefined,
+  attempt: number,
+) {
+  const router = useRouter();
+  const [error, setError] = useState(false);
+  const started = useRef(-1);
+  // Unmount-only guard: `started` means a dependency change must not cancel
+  // the one start in flight, or the redirect would never happen.
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const noForm = form === null || (form != null && form.questions.length === 0);
+  useEffect(() => {
+    if (!noForm || !athleteProfileId || started.current === attempt) return;
+    started.current = attempt;
+    async function start() {
+      setError(false);
+      try {
+        handOffCompletion(
+          await startOrResumeSession(sessionId, athleteProfileId!),
+        );
+        if (!mounted.current) return;
+        router.replace({
+          pathname: "/(app)/training/play",
+          params: { sessionId },
+        });
+      } catch (e) {
+        if (!mounted.current) return;
+        console.warn("Failed to start session", e);
+        setError(true);
+      }
+    }
+    start();
+  }, [noForm, athleteProfileId, sessionId, router, attempt]);
+  return error;
+}
+
+/** The check-in form, the session header and the athlete's last answers —
+ * all usually cached by the preview — or a redirect straight into the
+ * player when there's no form. Any failure that leaves nothing to show
+ * surfaces as `loadError` with a `retry`, so the athlete is never stranded
+ * on the spinner. */
 function usePreSessionForm(
   programId: string,
   sessionId: string,
   athleteProfileId: string | undefined,
 ) {
-  const router = useRouter();
-  const [form, setForm] = useState<FormWithQuestions | null | undefined>(
-    undefined,
+  const formQuery = useQuery({
+    ...programFormQuery(programId),
+    enabled: !!programId,
+  });
+  const { data: session } = useQuery({
+    ...sessionDetailQuery(sessionId),
+    enabled: !!sessionId,
+  });
+  const form = formQuery.data;
+  const [answers, setAnswers] = useSeededAnswers(form, athleteProfileId);
+  const [attempt, setAttempt] = useState(0);
+  const startError = useSkipWithoutForm(
+    form,
+    sessionId,
+    athleteProfileId,
+    attempt,
   );
-  const [answers, setAnswers] = useState<Answers>({});
-  const [loadError, setLoadError] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    if (!athleteProfileId || !sessionId || !programId) return;
-    let cancelled = false;
-
-    async function load() {
-      try {
-        const programForm = await getProgramForm(programId);
-        if (cancelled) return;
-        if (!programForm || programForm.questions.length === 0) {
-          // No check-in form attached (or one with no questions to ask) —
-          // start the session directly.
-          await startOrResumeSession(sessionId, athleteProfileId!);
-          if (cancelled) return;
-          router.replace({
-            pathname: "/(app)/training/play",
-            params: { sessionId },
-          });
-          return;
-        }
-        const lastResponse = await getLastFormResponse(
-          athleteProfileId!,
-          programForm.id,
-        );
-        if (cancelled) return;
-        setAnswers(buildInitialAnswers(programForm, lastResponse));
-        setForm(programForm);
-      } catch (e) {
-        if (cancelled) return;
-        console.warn("Failed to load pre-session form", e);
-        setLoadError(true);
-      }
-    }
-
-    setLoadError(false);
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [athleteProfileId, sessionId, programId, router, reloadKey]);
 
   return {
     form,
+    session,
     answers,
     setAnswers,
-    loadError,
-    retry: () => setReloadKey((k) => k + 1),
+    loadError: (formQuery.isError && form === undefined) || startError,
+    retry: () => {
+      if (formQuery.isError) void formQuery.refetch();
+      setAttempt((n) => n + 1);
+    },
   };
 }
 
@@ -254,18 +386,27 @@ export default function PreSessionFormScreen() {
   }>();
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
-  const { form, answers, setAnswers, loadError, retry } = usePreSessionForm(
-    programId,
-    sessionId,
-    profile?.id,
-  );
+  const { form, session, answers, setAnswers, loadError, retry } =
+    usePreSessionForm(programId, sessionId, profile?.id);
   const [submitting, setSubmitting] = useState(false);
+  const hasQuestions = !!form && form.questions.length > 0;
 
   async function handleSubmit() {
-    if (!profile || !form || submitting) return;
+    if (!profile || !form || !answers || submitting) return;
     setSubmitting(true);
+    perfStart("check-in submitted");
     try {
-      await submitPreSessionForm(sessionId, profile.id, form.id, answers);
+      handOffCompletion(
+        await perfStep(
+          "submitPreSessionForm",
+          submitPreSessionForm(sessionId, profile.id, form.id, answers),
+        ),
+      );
+      // Next check-in pre-fills from these answers.
+      void queryClient.invalidateQueries({
+        queryKey: lastFormResponseQuery(profile.id, form.id).queryKey,
+      });
+      perfMark("navigating to player");
       router.replace({
         pathname: "/(app)/training/play",
         params: { sessionId },
@@ -277,11 +418,7 @@ export default function PreSessionFormScreen() {
 
   return (
     <View className="bg-surface flex-1">
-      <ScreenHeader
-        title=""
-        backLabel="Session overview"
-        onBack={() => router.back()}
-      />
+      <ScreenHeader backLabel="Session overview" onBack={() => router.back()} />
       {loadError ? (
         <View className="flex-1 items-center justify-center px-8">
           <Lead className="mb-4 text-center">
@@ -291,21 +428,21 @@ export default function PreSessionFormScreen() {
             Try again
           </Button>
         </View>
-      ) : form === undefined ? (
-        <ActivityIndicator
-          color={colors.textTertiary}
-          style={{ marginTop: 48 }}
-        />
-      ) : form === null ? null : (
-        <PreSessionFormBody
-          form={form}
-          answers={answers}
-          onAnswerChange={(questionId, value) =>
-            setAnswers((prev) => ({ ...prev, [questionId]: value }))
-          }
-          submitting={submitting}
-          onSubmit={handleSubmit}
-        />
+      ) : hasQuestions && answers ? (
+        <>
+          <PreSessionFormIntro session={session} />
+          <PreSessionFormBody
+            form={form}
+            answers={answers}
+            onAnswerChange={(questionId, value) =>
+              setAnswers((prev) => ({ ...prev, [questionId]: value }))
+            }
+            submitting={submitting}
+            onSubmit={handleSubmit}
+          />
+        </>
+      ) : (
+        <PreSessionFormLoading form={form} session={session} />
       )}
     </View>
   );

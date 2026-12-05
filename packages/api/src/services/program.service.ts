@@ -360,10 +360,35 @@ export async function getProgram(programId: string): Promise<ProgramRow> {
   return data;
 }
 
-/** Programs assigned to the athlete (directly or via a team), each annotated
- * with completion progress computed from session_completions — there is no
- * stored "progress" anywhere, it's derived at read time. */
+/** PostgREST / Postgres codes for "no such function" — the RPC's migration
+ * hasn't been applied to this database yet. */
+function isMissingFunction(error: { code?: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883";
+}
+
+/** Programs assigned to the athlete (directly, via a team, or via a purchased
+ * package), each annotated with completion progress computed from
+ * session_completions — there is no stored "progress" anywhere, it's derived
+ * at read time.
+ *
+ * One round trip via the athlete_program_cards() RPC (security invoker, so
+ * the same RLS applies). Falls back to building the cards client-side when
+ * the RPC isn't deployed yet — that fallback can go once every environment
+ * has migration 20261202000000_athlete_program_cards. */
 export async function listAssignedPrograms(
+  athleteProfileId: string,
+): Promise<AthleteProgramCard[]> {
+  const client = getClient();
+  const { data, error } = await client.rpc("athlete_program_cards", {
+    p_athlete_profile_id: athleteProfileId,
+  });
+  if (!error) return (data ?? []) as AthleteProgramCard[];
+  if (!isMissingFunction(error)) throw new Error(error.message);
+  return listAssignedProgramsClientSide(athleteProfileId);
+}
+
+/** listAssignedPrograms without the RPC — about five sequential round trips. */
+async function listAssignedProgramsClientSide(
   athleteProfileId: string,
 ): Promise<AthleteProgramCard[]> {
   const client = getClient();
@@ -481,4 +506,208 @@ export async function getSessionDetail(
     .single();
   if (error) throw new Error(error.message);
   return shapeSession(data as unknown as RawSession);
+}
+
+/** The athlete's most recently started, not-yet-finished session — what the
+ * home screen offers as "Finish your session". */
+export type ResumableSession = {
+  completionId: string;
+  sessionId: string;
+  sessionName: string;
+  weekNumber: number;
+  /** 0-based position within its week. */
+  position: number;
+  programId: string;
+  programName: string;
+  startedAt: string;
+  doneSets: number;
+  totalSets: number;
+};
+
+// Only as many in-progress candidates as could plausibly be stale (an
+// in_progress row left behind by a session that was later completed) before
+// the real one turns up.
+const RESUME_CANDIDATES = 5;
+
+type ResumeCandidateSession = {
+  id: string;
+  name: string;
+  week_number: number;
+  position: number;
+  program_id: string;
+  programs: { name: string } | null;
+  blocks: {
+    block_exercises: {
+      id: string;
+      sets: number;
+      block_exercise_measurements: { position: number; set_index: number }[];
+    }[];
+  }[];
+};
+
+/** Done-set count with the same rule the session player uses on reload
+ * (buildExerciseSets in apps/mobile's useSessionPlayer): a set is done only
+ * when every planned measurement position for it has a completed log — so
+ * the home card's "x of y sets" matches the in-player progress bar. */
+function countSets(
+  session: ResumeCandidateSession,
+  completedKeys: Set<string>,
+): { doneSets: number; totalSets: number } {
+  let doneSets = 0;
+  let totalSets = 0;
+  for (const block of session.blocks) {
+    for (const be of block.block_exercises) {
+      totalSets += be.sets;
+      for (let setIndex = 0; setIndex < be.sets; setIndex++) {
+        const positions = be.block_exercise_measurements.filter(
+          (m) => m.set_index === setIndex,
+        );
+        if (
+          positions.length > 0 &&
+          positions.every((m) =>
+            completedKeys.has(`${be.id}:${setIndex}:${m.position}`),
+          )
+        )
+          doneSets++;
+      }
+    }
+  }
+  return { doneSets, totalSets };
+}
+
+/** The most recently started in-progress session across `programIds` (the
+ * programs the athlete can currently see — assigned and active), with its
+ * set progress. Two round trips: the candidate attempts with their session
+ * trees, then (in parallel) the stale-attempt check and the completed logs.
+ * Null when there's nothing to resume. */
+export async function getResumableSession(
+  athleteProfileId: string,
+  programIds: string[],
+): Promise<ResumableSession | null> {
+  if (programIds.length === 0) return null;
+  const candidates = await fetchResumeCandidates(athleteProfileId, programIds);
+  return resolveResume(athleteProfileId, candidates);
+}
+
+type ResumeCandidate = {
+  id: string;
+  session_id: string;
+  started_at: string;
+  sessions: ResumeCandidateSession;
+};
+
+// Without a program filter, attempts in programs the athlete no longer sees
+// can take candidate slots, so leave room for them before the caller filters.
+const RESUME_CANDIDATES_UNSCOPED = 10;
+
+/** In-progress attempts, newest first, with their session trees. Scoped to
+ * `programIds` server-side when given; otherwise the caller filters. */
+async function fetchResumeCandidates(
+  athleteProfileId: string,
+  programIds?: string[],
+): Promise<ResumeCandidate[]> {
+  const client = getClient();
+  let query = client
+    .from("session_completions")
+    .select(
+      "id, session_id, started_at, sessions!inner(id, name, week_number, position, program_id, programs(name), blocks(block_exercises(id, sets, block_exercise_measurements(position, set_index))))",
+    )
+    .eq("athlete_profile_id", athleteProfileId)
+    .eq("status", "in_progress");
+  if (programIds) query = query.in("sessions.program_id", programIds);
+  const { data, error } = await query
+    .order("started_at", { ascending: false })
+    .limit(programIds ? RESUME_CANDIDATES : RESUME_CANDIDATES_UNSCOPED);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as unknown as ResumeCandidate[];
+}
+
+/** The newest candidate that isn't a stale attempt, with its set progress. */
+async function resolveResume(
+  athleteProfileId: string,
+  candidates: ResumeCandidate[],
+): Promise<ResumableSession | null> {
+  if (candidates.length === 0) return null;
+  const client = getClient();
+  const [
+    { data: completedRows, error: completedError },
+    { data: logs, error: logsError },
+  ] = await Promise.all([
+    client
+      .from("session_completions")
+      .select("session_id")
+      .eq("athlete_profile_id", athleteProfileId)
+      .eq("status", "completed")
+      .in(
+        "session_id",
+        candidates.map((c) => c.session_id),
+      ),
+    client
+      .from("athlete_measurement_logs")
+      .select("session_completion_id, block_exercise_id, set_index, position")
+      .eq("status", "completed")
+      .in(
+        "session_completion_id",
+        candidates.map((c) => c.id),
+      ),
+  ]);
+  if (completedError) throw new Error(completedError.message);
+  if (logsError) throw new Error(logsError.message);
+
+  // Same stale-attempt rule as listProgramSessions: an in_progress row for a
+  // session that also has a completed row isn't something to resume.
+  const completedSessionIds = new Set(
+    (completedRows ?? []).map((r) => r.session_id),
+  );
+  const pick = candidates.find((c) => !completedSessionIds.has(c.session_id));
+  if (!pick) return null;
+
+  const session = pick.sessions;
+  const completedKeys = new Set(
+    (logs ?? [])
+      .filter((l) => l.session_completion_id === pick.id)
+      .map((l) => `${l.block_exercise_id}:${l.set_index}:${l.position}`),
+  );
+  return {
+    completionId: pick.id,
+    sessionId: session.id,
+    sessionName: session.name,
+    weekNumber: session.week_number,
+    position: session.position,
+    programId: session.program_id,
+    programName: session.programs?.name ?? "",
+    startedAt: pick.started_at,
+    ...countSets(session, completedKeys),
+  };
+}
+
+/** Everything the athlete home screen shows: the program cards and the
+ * "Finish your session" candidate. The cards and the resume candidates are
+ * fetched in parallel (the candidates are filtered to the card programs
+ * afterwards rather than waiting on them), so this is two round trips with
+ * the athlete_program_cards RPC deployed. The resume card is optional UI — a
+ * failed lookup yields null rather than failing the cards. */
+export type AthleteHome = {
+  cards: AthleteProgramCard[];
+  resume: ResumableSession | null;
+};
+
+export async function getAthleteHome(
+  athleteProfileId: string,
+): Promise<AthleteHome> {
+  const [cards, candidates] = await Promise.all([
+    listAssignedPrograms(athleteProfileId),
+    fetchResumeCandidates(athleteProfileId).catch(() => null),
+  ]);
+  if (!candidates) return { cards, resume: null };
+  const visible = new Set(cards.map((c) => c.program.id));
+  try {
+    const resume = await resolveResume(
+      athleteProfileId,
+      candidates.filter((c) => visible.has(c.sessions.program_id)),
+    );
+    return { cards, resume };
+  } catch {
+    return { cards, resume: null };
+  }
 }

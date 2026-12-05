@@ -223,7 +223,7 @@ function YesNoField({ value, onChange }: FieldProps) {
         return (
           <Button
             key={label}
-            variant={selected ? "primary" : "secondary"}
+            variant={selected ? "primary" : "muted"}
             size="md"
             className="flex-1"
             onPress={() => onChange(label === "Yes")}>

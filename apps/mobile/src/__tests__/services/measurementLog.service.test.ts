@@ -49,6 +49,19 @@ function makeLastValueBuilder(resolveValue: unknown) {
   return { select };
 }
 
+/** `.select(...).eq(...).eq(...).in(...).in(...).not(...).order(...).limit(...)` (batched prefill scan) */
+function makeRecentLogsBuilder(resolveValue: unknown) {
+  const limit = jest.fn().mockResolvedValue(resolveValue);
+  const order = jest.fn().mockReturnValue({ limit });
+  const not = jest.fn().mockReturnValue({ order });
+  const in2 = jest.fn().mockReturnValue({ not });
+  const in1 = jest.fn().mockReturnValue({ in: in2 });
+  const eq2 = jest.fn().mockReturnValue({ in: in1 });
+  const eq1 = jest.fn().mockReturnValue({ eq: eq2 });
+  const select = jest.fn().mockReturnValue({ eq: eq1 });
+  return { select, in1, in2 };
+}
+
 function session(
   measurements: {
     exerciseId: string;
@@ -225,7 +238,7 @@ describe("buildPrefillMap", () => {
     expect(mockFrom).not.toHaveBeenCalled();
   });
 
-  it("looks up history only for genuinely blank athlete-entered measurements", async () => {
+  it("looks up history only for genuinely blank athlete-entered measurements, in one query", async () => {
     const s = session([
       {
         exerciseId: "ex1",
@@ -234,14 +247,31 @@ describe("buildPrefillMap", () => {
         value: null,
         valueEnteredBy: "athlete",
       },
+      {
+        exerciseId: "ex1",
+        position: 1,
+        unitType: "reps",
+        value: null,
+        valueEnteredBy: "athlete",
+      },
     ]);
-    mockFrom.mockReturnValue(
-      makeLastValueBuilder({ data: { actual_value: 55 }, error: null }),
-    );
+    const builder = makeRecentLogsBuilder({
+      data: [
+        // Newest first — the first row per key wins.
+        { exercise_id: "ex1", unit_type: "kg", actual_value: 55 },
+        { exercise_id: "ex1", unit_type: "reps", actual_value: 8 },
+        { exercise_id: "ex1", unit_type: "kg", actual_value: 50 },
+      ],
+      error: null,
+    });
+    mockFrom.mockReturnValue(builder);
 
     const result = await buildPrefillMap("p1", s);
 
+    expect(mockFrom).toHaveBeenCalledTimes(1);
+    expect(builder.in1).toHaveBeenCalledWith("exercise_id", ["ex1"]);
     expect(result.get(prefillKey("ex1", "kg"))).toBe(55);
+    expect(result.get(prefillKey("ex1", "reps"))).toBe(8);
   });
 
   it("omits an entry when there's no prior logged value", async () => {
@@ -254,10 +284,39 @@ describe("buildPrefillMap", () => {
         valueEnteredBy: "athlete",
       },
     ]);
-    mockFrom.mockReturnValue(makeLastValueBuilder({ data: null, error: null }));
+    mockFrom.mockReturnValue(makeRecentLogsBuilder({ data: [], error: null }));
 
     const result = await buildPrefillMap("p1", s);
 
     expect(result.has(prefillKey("ex1", "kg"))).toBe(false);
+    expect(mockFrom).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to a per-field lookup when the recent window is full and misses a field", async () => {
+    const s = session([
+      {
+        exerciseId: "ex1",
+        position: 0,
+        unitType: "kg",
+        value: null,
+        valueEnteredBy: "athlete",
+      },
+    ]);
+    const fullWindow = Array.from({ length: 500 }, () => ({
+      exercise_id: "ex1",
+      unit_type: "reps",
+      actual_value: 1,
+    }));
+    mockFrom
+      .mockReturnValueOnce(
+        makeRecentLogsBuilder({ data: fullWindow, error: null }),
+      )
+      .mockReturnValueOnce(
+        makeLastValueBuilder({ data: { actual_value: 42 }, error: null }),
+      );
+
+    const result = await buildPrefillMap("p1", s);
+
+    expect(result.get(prefillKey("ex1", "kg"))).toBe(42);
   });
 });

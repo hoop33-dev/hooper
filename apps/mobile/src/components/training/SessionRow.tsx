@@ -1,5 +1,11 @@
 import { CheckIcon, ChevronIcon } from "@/src/components/dashboard/icons";
-import { Meta, MicroLabel, Title } from "@/src/components/ui";
+import {
+  Meta,
+  MicroLabel,
+  Skeleton,
+  SkeletonText,
+  Title,
+} from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { formatElapsed } from "@/src/lib/formatElapsed";
 import type { AthleteSessionListItem } from "@hooper/api";
@@ -149,5 +155,21 @@ export function SessionRow({ session, onPress }: SessionRowProps) {
 
       <TrailingAffordance highlighted={highlighted} active={active} />
     </Pressable>
+  );
+}
+
+/** SessionRow's shape while the program's session list loads. */
+export function SessionRowSkeleton() {
+  return (
+    <View
+      className="mb-3 flex-row items-center gap-3.5 rounded-2xl border px-4 py-4"
+      style={cardStyle(false, false)}>
+      <Skeleton width={36} height={36} radius={18} onCard />
+      <View className="flex-1">
+        <SkeletonText variant="title" width="55%" onCard />
+        <SkeletonText variant="meta" width="30%" onCard className="mt-1" />
+      </View>
+      <ChevronIcon size={16} color={colors.textDisabled} />
+    </View>
   );
 }

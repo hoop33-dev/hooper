@@ -3,6 +3,7 @@ import { BlockProgressHeader } from "@/src/components/training/BlockProgressHead
 import { BlockTabs } from "@/src/components/training/BlockTabs";
 import { PauseOverlay } from "@/src/components/training/PauseOverlay";
 import { SessionFooterNav } from "@/src/components/training/SessionFooterNav";
+import { SessionPlayerSkeleton } from "@/src/components/training/SessionPlayerSkeleton";
 import { SessionProgressBar } from "@/src/components/training/SessionProgressBar";
 import { ValueEditorHost } from "@/src/components/training/ValueEditorHost";
 import { Button, Caption } from "@/src/components/ui";
@@ -19,7 +20,7 @@ import type { AthleteSessionDetail } from "@hooper/api";
 import type { SessionCompletionRow } from "@hooper/db";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
 function countSets(
@@ -153,13 +154,7 @@ export default function SessionPlayerScreen() {
     return <PlayerLoadError onRetry={player.retryLoad} />;
   }
 
-  if (!session || !curBlock || !completion) {
-    return (
-      <View className="bg-surface flex-1 items-center justify-center">
-        <ActivityIndicator color={colors.textTertiary} />
-      </View>
-    );
-  }
+  if (!session || !curBlock || !completion) return <SessionPlayerSkeleton />;
 
   const doneFlags = session.blocks.map((b) => isBlockDone(b, setsState));
   const { doneSets, totalSets } = countSets(session, setsState);

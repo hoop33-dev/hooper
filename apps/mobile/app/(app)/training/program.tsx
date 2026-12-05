@@ -1,5 +1,8 @@
 import { ProgressTrack } from "@/src/components/training/ProgressTrack";
-import { SessionRow } from "@/src/components/training/SessionRow";
+import {
+  SessionRow,
+  SessionRowSkeleton,
+} from "@/src/components/training/SessionRow";
 import {
   BodySm,
   Caption,
@@ -7,6 +10,9 @@ import {
   Lead,
   Overline,
   ScreenHeader,
+  Skeleton,
+  SkeletonGroup,
+  SkeletonText,
   WarmCard,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
@@ -25,12 +31,7 @@ import type { ProgramRow } from "@hooper/db";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  View,
-  type LayoutChangeEvent,
-} from "react-native";
+import { ScrollView, View, type LayoutChangeEvent } from "react-native";
 
 function groupByWeek(
   sessions: AthleteSessionListItem[],
@@ -87,6 +88,40 @@ function ProgressSummaryCard({
       </View>
       <ProgressTrack pct={pct} fillColor={colors.brandLightOrange} />
     </WarmCard>
+  );
+}
+
+/** The program screen while it loads: the summary card (with the real name
+ * when the program row is already cached) and a week of session rows. */
+function ProgramDetailSkeleton({ program }: { program?: ProgramRow }) {
+  const programName = program?.name;
+  return (
+    <SkeletonGroup className="flex-1">
+      <WarmCard className="mx-5 mb-5 rounded-[20px] px-5 pt-5 pb-5">
+        {programName ? (
+          <Hero numberOfLines={2}>{programName}</Hero>
+        ) : (
+          <SkeletonText variant="hero" width="65%" onCard />
+        )}
+        <SkeletonText
+          variant="bodySm"
+          width="45%"
+          onCard
+          className="mt-0.5 mb-4"
+        />
+        <View className="mb-2 flex-row items-center justify-between">
+          <SkeletonText variant="bodySm" width="35%" onCard />
+          <SkeletonText variant="lead" width={36} onCard />
+        </View>
+        <Skeleton height={5} radius={3} onCard />
+      </WarmCard>
+      <View className="px-5">
+        <SkeletonText variant="overline" width={60} className="mb-2.5" />
+        {[0, 1, 2, 3].map((i) => (
+          <SessionRowSkeleton key={i} />
+        ))}
+      </View>
+    </SkeletonGroup>
   );
 }
 
@@ -298,10 +333,7 @@ export default function ProgramDetailScreen() {
     <View className="bg-surface flex-1">
       <ScreenHeader backLabel="Programs" onBack={() => router.back()} />
       {!ready || !program || !sessions ? (
-        <ActivityIndicator
-          color={colors.textTertiary}
-          style={{ marginTop: 48 }}
-        />
+        <ProgramDetailSkeleton program={program} />
       ) : (
         <>
           <ProgressSummaryCard

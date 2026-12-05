@@ -179,20 +179,73 @@ export async function buildPrefillMap(
     }
   }
 
-  const entries = await Promise.all(
-    [...blanks.entries()].map(async ([key, { exerciseId, unitType }]) => {
-      const value = await getLastLoggedValue(
-        athleteProfileId,
-        exerciseId,
-        unitType,
-      );
-      return [key, value] as const;
-    }),
-  );
-
+  const lastValues = await getLastLoggedValues(athleteProfileId, [
+    ...blanks.values(),
+  ]);
   const result = new Map<PrefillKey, number>();
-  for (const [key, value] of entries) {
+  for (const [key, value] of lastValues) {
     if (value !== null) result.set(key, value);
   }
+  return result;
+}
+
+// How many recent completed logs one prefill query scans. Enough to cover
+// every field of a typical session; a field whose last value is older than
+// this window falls back to its own lookup.
+const PREFILL_WINDOW = 500;
+
+/** The newest logged value for each (exercise, unit type) pair, in one query
+ * over the athlete's recent completed logs — rather than one request per
+ * field, which a session of a dozen exercises turned into a dozen-plus
+ * requests before the player could render. */
+async function getLastLoggedValues(
+  athleteProfileId: string,
+  pairs: { exerciseId: string; unitType: string }[],
+): Promise<Map<PrefillKey, number | null>> {
+  const result = new Map<PrefillKey, number | null>();
+  if (pairs.length === 0) return result;
+  const client = getClient();
+  const { data, error } = await client
+    .from("athlete_measurement_logs")
+    .select("exercise_id, unit_type, actual_value")
+    .eq("athlete_profile_id", athleteProfileId)
+    .eq("status", "completed")
+    .in("exercise_id", [...new Set(pairs.map((p) => p.exerciseId))])
+    .in("unit_type", [...new Set(pairs.map((p) => p.unitType))])
+    .not("actual_value", "is", null)
+    .order("logged_at", { ascending: false })
+    .limit(PREFILL_WINDOW);
+  if (error) throw new Error(error.message);
+
+  const wanted = new Set(
+    pairs.map((p) => prefillKey(p.exerciseId, p.unitType)),
+  );
+  // Newest first, so the first row seen for a key is its last value.
+  for (const row of data ?? []) {
+    const key = prefillKey(row.exercise_id, row.unit_type);
+    if (wanted.has(key) && !result.has(key)) result.set(key, row.actual_value);
+  }
+
+  const rows = data ?? [];
+  const missing = pairs.filter(
+    (p) => !result.has(prefillKey(p.exerciseId, p.unitType)),
+  );
+  if (rows.length < PREFILL_WINDOW) {
+    // The window held all matching history — what's missing has none.
+    for (const p of missing)
+      result.set(prefillKey(p.exerciseId, p.unitType), null);
+    return result;
+  }
+  const fallbacks = await Promise.all(
+    missing.map(async (p) => {
+      const value = await getLastLoggedValue(
+        athleteProfileId,
+        p.exerciseId,
+        p.unitType,
+      );
+      return [prefillKey(p.exerciseId, p.unitType), value] as const;
+    }),
+  );
+  for (const [key, value] of fallbacks) result.set(key, value);
   return result;
 }

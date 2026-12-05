@@ -4,7 +4,10 @@ import {
   defaultAnswerForQuestion,
   type FormAnswerValue,
 } from "@/src/components/forms/FormQuestionField";
-import { SessionSummaryHeader } from "@/src/components/training/SessionSummaryHeader";
+import {
+  SessionSummaryHeader,
+  SessionSummaryHeaderSkeleton,
+} from "@/src/components/training/SessionSummaryHeader";
 import {
   Button,
   Caption,
@@ -12,10 +15,14 @@ import {
   Lead,
   RowTitle,
   ScreenHeader,
+  Skeleton,
+  SkeletonButton,
+  SkeletonGroup,
+  SkeletonText,
 } from "@/src/components/ui";
-import { colors } from "@/src/constants/theme";
 import { queryClient } from "@/src/lib/queryClient";
 import {
+  handOffCompletion,
   lastFormResponseQuery,
   programFormQuery,
   sessionDetailQuery,
@@ -128,14 +135,75 @@ function PreSessionFormIntro({
 }) {
   return (
     <View className="px-5 pb-2">
-      {session ? (
-        <View className="mb-6">
+      <View className="mb-6">
+        {session ? (
           <SessionSummaryHeader session={session} />
-        </View>
-      ) : null}
+        ) : (
+          <SessionSummaryHeaderSkeleton />
+        )}
+      </View>
       <H2 className="mb-1">Before you start</H2>
       <Caption>A few quick questions for your coach</Caption>
     </View>
+  );
+}
+
+/** The intro before the form is known: header, title and subtitle bars. */
+function PreSessionFormIntroSkeleton() {
+  return (
+    <View className="px-5 pb-2">
+      <View className="mb-6">
+        <SessionSummaryHeaderSkeleton />
+      </View>
+      <SkeletonText variant="h2" width="55%" className="mb-1" />
+      <SkeletonText variant="caption" width="50%" />
+    </View>
+  );
+}
+
+/** The question list and submit footer while the form or the previous
+ * answers load — numbered prompt line over a field, per question. */
+function QuestionsSkeleton({ count }: { count: number }) {
+  return (
+    <>
+      <View className="flex-1 overflow-hidden px-5 pt-4">
+        {Array.from({ length: Math.min(count, 5) }, (_, i) => (
+          <View key={i} className="mb-6">
+            <View className="mb-3 flex-row items-center gap-1.5">
+              <SkeletonText variant="lead" width={14} />
+              <SkeletonText variant="rowTitle" width="65%" />
+            </View>
+            <Skeleton height={48} className="rounded-xl" radius={12} />
+          </View>
+        ))}
+      </View>
+      <View className="border-border-subtle bg-surface border-t px-5 pt-3 pb-8">
+        <SkeletonButton />
+      </View>
+    </>
+  );
+}
+
+/** Until the form and the previous answers are in: the real intro once the
+ * form is known to have questions, skeletons for everything else. Also what
+ * shows for the instant before a form-less session redirects to the player. */
+function PreSessionFormLoading({
+  form,
+  session,
+}: {
+  form: FormWithQuestions | null | undefined;
+  session: AthleteSessionDetail | undefined;
+}) {
+  const questionCount = form?.questions.length ?? 0;
+  return (
+    <SkeletonGroup className="flex-1">
+      {questionCount > 0 ? (
+        <PreSessionFormIntro session={session} />
+      ) : (
+        <PreSessionFormIntroSkeleton />
+      )}
+      <QuestionsSkeleton count={questionCount || 3} />
+    </SkeletonGroup>
   );
 }
 
@@ -250,7 +318,9 @@ function useSkipWithoutForm(
     async function start() {
       setError(false);
       try {
-        await startOrResumeSession(sessionId, athleteProfileId!);
+        handOffCompletion(
+          await startOrResumeSession(sessionId, athleteProfileId!),
+        );
         if (!mounted.current) return;
         router.replace({
           pathname: "/(app)/training/play",
@@ -324,7 +394,9 @@ export default function PreSessionFormScreen() {
     if (!profile || !form || !answers || submitting) return;
     setSubmitting(true);
     try {
-      await submitPreSessionForm(sessionId, profile.id, form.id, answers);
+      handOffCompletion(
+        await submitPreSessionForm(sessionId, profile.id, form.id, answers),
+      );
       // Next check-in pre-fills from these answers.
       void queryClient.invalidateQueries({
         queryKey: lastFormResponseQuery(profile.id, form.id).queryKey,
@@ -350,26 +422,21 @@ export default function PreSessionFormScreen() {
             Try again
           </Button>
         </View>
-      ) : (
+      ) : hasQuestions && answers ? (
         <>
-          {hasQuestions ? <PreSessionFormIntro session={session} /> : null}
-          {hasQuestions && answers ? (
-            <PreSessionFormBody
-              form={form}
-              answers={answers}
-              onAnswerChange={(questionId, value) =>
-                setAnswers((prev) => ({ ...prev, [questionId]: value }))
-              }
-              submitting={submitting}
-              onSubmit={handleSubmit}
-            />
-          ) : (
-            <ActivityIndicator
-              color={colors.textTertiary}
-              style={{ marginTop: hasQuestions ? 32 : 48 }}
-            />
-          )}
+          <PreSessionFormIntro session={session} />
+          <PreSessionFormBody
+            form={form}
+            answers={answers}
+            onAnswerChange={(questionId, value) =>
+              setAnswers((prev) => ({ ...prev, [questionId]: value }))
+            }
+            submitting={submitting}
+            onSubmit={handleSubmit}
+          />
         </>
+      ) : (
+        <PreSessionFormLoading form={form} session={session} />
       )}
     </View>
   );

@@ -1,9 +1,10 @@
+import { handOffCompletion } from "@/src/queries/training";
 import {
   getInProgressCompletion,
   restartSession,
   startOrResumeSession,
 } from "@/src/services/sessionCompletion.service";
-import type { ProgramRow } from "@hooper/db";
+import type { ProgramRow, SessionCompletionRow } from "@hooper/db";
 import { useRouter, type Router } from "expo-router";
 import { useRef, useState } from "react";
 
@@ -34,7 +35,7 @@ async function routeToFreshSession(
     });
     return;
   }
-  await startOrResumeSession(sessionId, athleteProfileId);
+  handOffCompletion(await startOrResumeSession(sessionId, athleteProfileId));
   routeToPlayer(router, sessionId);
 }
 
@@ -56,13 +57,20 @@ export function useSessionLauncher(
   // two taps before a re-render would both see false. The ref is the real
   // re-entrancy guard for start and restart.
   const inFlight = useRef(false);
+  // The attempt found on tap, handed to the player if they pick Continue.
+  const resumable = useRef<SessionCompletionRow | null>(null);
 
   async function start() {
     if (!athleteProfileId || !program || inFlight.current) return;
     inFlight.current = true;
     setStarting(true);
     try {
-      if (await getInProgressCompletion(sessionId, athleteProfileId)) {
+      const existing = await getInProgressCompletion(
+        sessionId,
+        athleteProfileId,
+      );
+      if (existing) {
+        resumable.current = existing;
         setPendingResume(true);
         return;
       }
@@ -106,6 +114,7 @@ export function useSessionLauncher(
     restart,
     continueResume: () => {
       setPendingResume(false);
+      if (resumable.current) handOffCompletion(resumable.current);
       routeToPlayer(router, sessionId);
     },
     cancelResume: () => setPendingResume(false),

@@ -1,4 +1,4 @@
-import { Hero, MicroLabel, Overline } from "@/src/components/ui";
+import { Hero, MicroLabel, Overline, SkeletonText } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { sessionTotals } from "@/src/lib/measurementSummary";
 import type { AthleteSessionDetail } from "@hooper/api";
@@ -7,7 +7,7 @@ import { View } from "react-native";
 type Totals = { blocks: number; exercises: number; sets: number };
 
 /** `totals` null while the session tree is still loading — the strip keeps
- * its size with placeholder values, so nothing jumps when it arrives. */
+ * its size with skeleton values, so nothing jumps when they arrive. */
 function StatsStrip({ totals }: { totals: Totals | null }) {
   const cells: [string, number | null][] = [
     ["Blocks", totals?.blocks ?? null],
@@ -24,9 +24,11 @@ function StatsStrip({ totals }: { totals: Totals | null }) {
             borderRightWidth: i < cells.length - 1 ? 1 : 0,
             borderRightColor: colors.borderSubtle,
           }}>
-          <Hero style={value === null ? { color: colors.textTertiary } : null}>
-            {value ?? "–"}
-          </Hero>
+          {value === null ? (
+            <SkeletonText variant="hero" width={28} onCard />
+          ) : (
+            <Hero>{value}</Hero>
+          )}
           <MicroLabel className="mt-1.5">{label}</MicroLabel>
         </View>
       ))}
@@ -69,6 +71,18 @@ export function SessionSummaryHeaderView({
       </Overline>
       <Hero className="mb-4">{name}</Hero>
       <StatsStrip totals={totals} />
+    </View>
+  );
+}
+
+/** The header with nothing known yet (opened without the program's session
+ * list cached). */
+export function SessionSummaryHeaderSkeleton() {
+  return (
+    <View>
+      <SkeletonText variant="overline" width={70} className="mb-1.5" />
+      <SkeletonText variant="hero" width="60%" className="mb-4" />
+      <StatsStrip totals={null} />
     </View>
   );
 }

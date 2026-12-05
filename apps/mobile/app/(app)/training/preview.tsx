@@ -3,6 +3,7 @@ import { ExerciseMediaThumbnail } from "@/src/components/training/ExerciseMediaT
 import { ChainIcon, PlayIcon } from "@/src/components/training/icons";
 import {
   SessionSummaryHeader,
+  SessionSummaryHeaderSkeleton,
   SessionSummaryHeaderView,
 } from "@/src/components/training/SessionSummaryHeader";
 import { ExerciseMediaViewer } from "@/src/components/training/videoPlayer/ExerciseMediaViewer";
@@ -13,6 +14,10 @@ import {
   Lead,
   RowTitle,
   ScreenHeader,
+  Skeleton,
+  SkeletonButton,
+  SkeletonGroup,
+  SkeletonText,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { useDeferredRender } from "@/src/hooks/useDeferredRender";
@@ -31,6 +36,7 @@ import {
   programQuery,
   programSessionsQuery,
   sessionDetailQuery,
+  sessionPrefillQuery,
 } from "@/src/queries/training";
 import {
   type AthleteBlock,
@@ -112,6 +118,22 @@ function useSessionListItem(
     select: (sessions) => sessions.find((s) => s.id === sessionId),
   });
   return data;
+}
+
+/** Once the session tree is in, start loading the last logged values the
+ * player pre-fills sets with — the one thing it would otherwise fetch on
+ * open (besides the attempt itself, which only starts on tap). */
+function useWarmPlayer(
+  sessionId: string,
+  athleteProfileId: string | undefined,
+  sessionLoaded: boolean,
+) {
+  useEffect(() => {
+    if (sessionLoaded && athleteProfileId)
+      void queryClient.prefetchQuery(
+        sessionPrefillQuery(athleteProfileId, sessionId),
+      );
+  }, [sessionId, athleteProfileId, sessionLoaded]);
 }
 
 /** With a check-in to come, start loading the athlete's previous answers so
@@ -356,26 +378,70 @@ function PreviewBody({ data }: { data: PreviewData }) {
   );
 }
 
-/** While the session tree loads: its header from the program screen's list
- * entry when there is one (so the screen isn't blank), then a spinner. */
+/** BlockSection's shape: the block's name/meta row over a card of exercise
+ * rows (thumbnail tile, name, prescription). */
+function BlockSectionSkeleton({ rows }: { rows: number }) {
+  return (
+    <View className="mt-6">
+      <View className="mb-2.5 flex-row items-center justify-between">
+        <View className="flex-1 flex-row items-center gap-2">
+          <Skeleton className="h-3.5 w-[3px] rounded-full" />
+          <SkeletonText variant="lead" width="40%" />
+        </View>
+        <SkeletonText variant="caption" width={70} />
+      </View>
+      <View className="bg-surface-2 border-border-subtle rounded-2xl border px-3.5 py-1">
+        {Array.from({ length: rows }, (_, i) => (
+          <View
+            key={i}
+            className="flex-row items-center gap-3 py-2.5"
+            style={{
+              borderBottomWidth: i === rows - 1 ? 0 : 1,
+              borderBottomColor: colors.borderSubtle,
+            }}>
+            <Skeleton width={56} height={56} radius={12} onCard />
+            <View className="flex-1">
+              <SkeletonText variant="rowTitle" width="60%" onCard />
+              <SkeletonText
+                variant="bodySm"
+                width="40%"
+                onCard
+                className="mt-0.5"
+              />
+            </View>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** The preview while the session tree loads: its real header from the
+ * program screen's list entry when there is one, block sections, and the
+ * start button's footer. */
 function PreviewLoading({
   listItem,
 }: {
   listItem: AthleteSessionListItem | undefined;
 }) {
   return (
-    <View className="px-5">
-      {listItem ? (
-        <SessionSummaryHeaderView
-          position={listItem.position}
-          name={listItem.name}
-        />
-      ) : null}
-      <ActivityIndicator
-        color={colors.textTertiary}
-        style={{ marginTop: listItem ? 32 : 48 }}
-      />
-    </View>
+    <SkeletonGroup className="flex-1">
+      <View className="flex-1 overflow-hidden px-5">
+        {listItem ? (
+          <SessionSummaryHeaderView
+            position={listItem.position}
+            name={listItem.name}
+          />
+        ) : (
+          <SessionSummaryHeaderSkeleton />
+        )}
+        <BlockSectionSkeleton rows={3} />
+        <BlockSectionSkeleton rows={2} />
+      </View>
+      <View className="border-border-subtle bg-surface border-t px-5 pt-3 pb-8">
+        <SkeletonButton />
+      </View>
+    </SkeletonGroup>
   );
 }
 
@@ -385,11 +451,12 @@ export default function SessionPreviewScreen() {
     programId: string;
   }>();
   const router = useRouter();
-  const profile = useAuthStore((s) => s.profile);
+  const profileId = useAuthStore((s) => s.profile?.id);
   const { data, loadError, retry } = usePreviewData(sessionId, programId);
-  const listItem = useSessionListItem(sessionId, programId, profile?.id);
-  const hasInProgress = useHasInProgress(sessionId, profile?.id);
-  useWarmCheckIn(programId, profile?.id);
+  const listItem = useSessionListItem(sessionId, programId, profileId);
+  const hasInProgress = useHasInProgress(sessionId, profileId);
+  useWarmCheckIn(programId, profileId);
+  useWarmPlayer(sessionId, profileId, !!data);
   const weekNumber = data?.session.week_number ?? listItem?.weekNumber;
   // A cached session tree would otherwise render every block before the
   // screen can appear — show header + spinner for a frame first.
@@ -398,7 +465,7 @@ export default function SessionPreviewScreen() {
     sessionId,
     data?.program ?? null,
     data?.formQuestionCount != null,
-    profile?.id,
+    profileId,
   );
 
   return (

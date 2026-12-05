@@ -1,5 +1,6 @@
 import { Pressable, View } from "react-native";
 
+import { Skeleton, SkeletonText } from "@/src/components/ui/Skeleton";
 import { Caption, Title } from "@/src/components/ui/Typography";
 import { roleConfig, type RoleId } from "@/src/constants/roles";
 import { colors } from "@/src/constants/theme";
@@ -48,6 +49,20 @@ export function DashboardHeader({
           style={{ backgroundColor: r.accent, borderColor: colors.surface2 }}
         />
       </Pressable>
+    </View>
+  );
+}
+
+/** DashboardHeader's shape before the user's name is known. */
+export function DashboardHeaderSkeleton() {
+  return (
+    <View className="flex-row items-center gap-3 px-5 pt-1.5 pb-[22px]">
+      <Skeleton width={42} height={42} radius={21} />
+      <View className="min-w-0 flex-1">
+        <SkeletonText variant="caption" width={90} className="mb-0.5" />
+        <SkeletonText variant="title" width={120} />
+      </View>
+      <Skeleton width={40} height={40} radius={20} />
     </View>
   );
 }

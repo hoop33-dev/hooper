@@ -7,9 +7,12 @@ import {
   resolveSetExercise,
 } from "@/src/lib/blockExerciseDisplay";
 import { queryClient } from "@/src/lib/queryClient";
-import { sessionDetailQuery } from "@/src/queries/training";
 import {
-  buildPrefillMap,
+  sessionDetailQuery,
+  sessionPrefillQuery,
+  takeHandedOffCompletion,
+} from "@/src/queries/training";
+import {
   getLogsForCompletion,
   markSetPending,
   prefillKey,
@@ -136,19 +139,33 @@ export function isBlockDone(
   );
 }
 
+/** The in-progress attempt — handed over, or fetched/created here when the
+ * player was opened some other way — and its logged sets. */
+async function loadAttempt(sessionId: string, athleteProfileId: string) {
+  const completion =
+    takeHandedOffCompletion(sessionId) ??
+    (await startOrResumeSession(sessionId, athleteProfileId));
+  const logs = await getLogsForCompletion(completion.id);
+  return { completion, logs };
+}
+
 async function loadSessionPlayerData(
   sessionId: string,
   athleteProfileId: string,
 ) {
-  // The tree is normally still cached from the preview / check-in.
-  const [completion, session] = await Promise.all([
-    startOrResumeSession(sessionId, athleteProfileId),
+  // Everything here runs at once. The tree and the pre-fill values are
+  // normally still cached from the preview / check-in, and the attempt is
+  // usually handed over by whichever screen just started or resumed it —
+  // leaving the attempt's logs as the only request the player waits on.
+  const [{ completion, logs }, session, prefill] = await Promise.all([
+    loadAttempt(sessionId, athleteProfileId),
     queryClient.fetchQuery(sessionDetailQuery(sessionId)),
+    queryClient.fetchQuery(sessionPrefillQuery(athleteProfileId, sessionId)),
   ]);
-  const [logs, prefill] = await Promise.all([
-    getLogsForCompletion(completion.id),
-    buildPrefillMap(athleteProfileId, session),
-  ]);
+  // Single use: once this attempt logs sets, these "last values" are stale.
+  queryClient.removeQueries({
+    queryKey: sessionPrefillQuery(athleteProfileId, sessionId).queryKey,
+  });
   const setsState = buildInitialSetsState(session, logs, prefill);
   const firstIncomplete = session.blocks.findIndex(
     (b) => !isBlockDone(b, setsState),

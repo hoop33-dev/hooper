@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback } from "react";
-import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 
 import {
   Avatar,
@@ -8,9 +8,17 @@ import {
   DashboardLayout,
 } from "@/src/components/dashboard";
 import { EyeIcon } from "@/src/components/dashboard/icons";
-import { Caption, Lead, Meta, Overline, Pill } from "@/src/components/ui";
+import {
+  Caption,
+  Lead,
+  Meta,
+  Overline,
+  Pill,
+  Skeleton,
+  SkeletonGroup,
+  SkeletonText,
+} from "@/src/components/ui";
 import { roleConfig } from "@/src/constants/roles";
-import { colors } from "@/src/constants/theme";
 import { useChildren } from "@/src/hooks/useChildren";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
 import type { ChildSummary } from "@/src/services/parent.service";
@@ -63,6 +71,22 @@ function ChildCard({
   );
 }
 
+/** ChildCard's shape while the children load. */
+function ChildCardSkeleton() {
+  return (
+    <View className="border-border-subtle bg-surface-2 rounded-2xl border p-3.5">
+      <View className="flex-row items-center gap-3">
+        <Skeleton width={50} height={50} radius={25} onCard />
+        <View className="min-w-0 flex-1">
+          <SkeletonText variant="lead" width="40%" onCard className="mb-0.5" />
+          <SkeletonText variant="caption" width="30%" onCard />
+        </View>
+        <Skeleton width={84} height={26} radius={13} onCard />
+      </View>
+    </View>
+  );
+}
+
 function ChildrenSection({
   items,
   isLoading,
@@ -77,10 +101,10 @@ function ChildrenSection({
       <Overline className="mb-0.5">Your children</Overline>
 
       {isLoading ? (
-        <ActivityIndicator
-          color={colors.textTertiary}
-          style={{ marginTop: 8 }}
-        />
+        <SkeletonGroup className="gap-2.5">
+          <ChildCardSkeleton />
+          <ChildCardSkeleton />
+        </SkeletonGroup>
       ) : (
         <>
           {items.map((child) => (

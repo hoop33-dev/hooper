@@ -3,6 +3,7 @@ import {
   getLastFormResponse,
   getProgramForm,
 } from "@/src/services/formResponse.service";
+import { buildPrefillMap } from "@/src/services/measurementLog.service";
 import {
   getAthleteHome,
   getProgram,
@@ -10,7 +11,7 @@ import {
   listProgramSessions,
   type AthleteHome,
 } from "@/src/services/program.service";
-import type { ProgramRow } from "@hooper/db";
+import type { ProgramRow, SessionCompletionRow } from "@hooper/db";
 import { queryOptions } from "@tanstack/react-query";
 
 // Session trees and check-in forms only change when a coach edits them, so
@@ -77,6 +78,22 @@ export function sessionDetailQuery(sessionId: string) {
   });
 }
 
+/** The athlete's last logged values for this session's blank fields — what
+ * the player pre-fills sets with. Depends only on the athlete and the
+ * session (not the attempt), so the preview warms it before the player
+ * opens. Short-lived: logging sets changes it. */
+export function sessionPrefillQuery(profileId: string, sessionId: string) {
+  return queryOptions({
+    queryKey: ["sessionPrefill", profileId, sessionId] as const,
+    queryFn: async () =>
+      buildPrefillMap(
+        profileId,
+        await queryClient.fetchQuery(sessionDetailQuery(sessionId)),
+      ),
+    staleTime: 2 * 60_000,
+  });
+}
+
 /** The program's check-in form (null without one). Skips the form_id lookup
  * when the program row is already cached. */
 export function programFormQuery(programId: string) {
@@ -127,4 +144,27 @@ export function prefetchFromHome(profileId: string, home: AthleteHome): void {
     void queryClient.prefetchQuery(programSessionsQuery(programId, profileId));
   for (const sessionId of [...sessionIds].slice(0, PREFETCH_PROGRAMS))
     void queryClient.prefetchQuery(sessionDetailQuery(sessionId));
+}
+
+// The in-progress attempt the screen before the player just fetched or
+// created (start, resume, check-in submit), handed over so the player doesn't
+// ask the server for it again. Single use and short-lived, so a stale row is
+// never picked up later.
+const HANDOFF_TTL_MS = 60_000;
+const handoffs = new Map<
+  string,
+  { completion: SessionCompletionRow; at: number }
+>();
+
+export function handOffCompletion(completion: SessionCompletionRow): void {
+  handoffs.set(completion.session_id, { completion, at: Date.now() });
+}
+
+export function takeHandedOffCompletion(
+  sessionId: string,
+): SessionCompletionRow | null {
+  const entry = handoffs.get(sessionId);
+  handoffs.delete(sessionId);
+  if (!entry || Date.now() - entry.at > HANDOFF_TTL_MS) return null;
+  return entry.completion;
 }

@@ -5,6 +5,7 @@ import { ChevronIcon, LockIcon } from "@/src/components/dashboard/icons";
 import { colors } from "@/src/constants/theme";
 
 import { IconTile } from "./IconTile";
+import { Skeleton, SkeletonText } from "./Skeleton";
 import { Caption, RowTitle } from "./Typography";
 
 type MenuRowProps = {
@@ -62,5 +63,19 @@ export function MenuRow({
         <ChevronIcon size={16} color={colors.textTertiary} />
       )}
     </Pressable>
+  );
+}
+
+/** MenuRow's shape while a menu's screen loads. */
+export function MenuRowSkeleton() {
+  return (
+    <View className="border-border-subtle bg-surface-2 flex-row items-center gap-3.5 rounded-2xl border px-4 py-3.5">
+      <Skeleton width={38} height={38} radius={10} onCard />
+      <View className="min-w-0 flex-1">
+        <SkeletonText variant="rowTitle" width="50%" onCard />
+        <SkeletonText variant="caption" width="35%" onCard className="mt-0.5" />
+      </View>
+      <ChevronIcon size={16} color={colors.textDisabled} />
+    </View>
   );
 }

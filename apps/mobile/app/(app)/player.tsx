@@ -1,10 +1,21 @@
-import { DashboardHeader, DashboardLayout } from "@/src/components/dashboard";
+import {
+  DashboardHeader,
+  DashboardHeaderSkeleton,
+  DashboardLayout,
+} from "@/src/components/dashboard";
 import {
   ActiveProgramCard,
+  ActiveProgramCardSkeleton,
   CompactProgramCard,
+  CompactProgramCardSkeleton,
 } from "@/src/components/training/ProgramCard";
 import { ResumeSessionCard } from "@/src/components/training/ResumeSessionCard";
-import { Body, Overline } from "@/src/components/ui";
+import {
+  Body,
+  Overline,
+  SkeletonGroup,
+  SkeletonText,
+} from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
 import { useRefetchOnFocus } from "@/src/hooks/useRefetchOnFocus";
@@ -14,12 +25,7 @@ import type { AthleteProgramCard as AthleteProgramCardData } from "@hooper/api";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 
 type ProgramGroups = {
   active: AthleteProgramCardData[];
@@ -102,6 +108,24 @@ function ProgramsSection({
   );
 }
 
+/** The home screen's programs while they load: one active card and two
+ * compact ones, under their section labels. */
+function ProgramsSectionSkeleton() {
+  return (
+    <SkeletonGroup className="px-5">
+      <View className="mb-4">
+        <SkeletonText variant="overline" width={110} className="mb-2.5" />
+        <ActiveProgramCardSkeleton />
+      </View>
+      <View className="mb-4">
+        <SkeletonText variant="overline" width={70} className="mb-2.5" />
+        <CompactProgramCardSkeleton />
+        <CompactProgramCardSkeleton />
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 export default function PlayerDashboard() {
   const user = useDashboardUser();
   const profile = useAuthStore((s) => s.profile);
@@ -167,10 +191,7 @@ export default function PlayerDashboard() {
             imageUrl={user.avatarUrl}
           />
           {cards === undefined ? (
-            <ActivityIndicator
-              color={colors.textTertiary}
-              style={{ marginTop: 48 }}
-            />
+            <ProgramsSectionSkeleton />
           ) : (
             <>
               {resume ? (
@@ -184,7 +205,10 @@ export default function PlayerDashboard() {
           )}
         </ScrollView>
       ) : (
-        <View className="flex-1" />
+        <SkeletonGroup>
+          <DashboardHeaderSkeleton />
+          <ProgramsSectionSkeleton />
+        </SkeletonGroup>
       )}
     </DashboardLayout>
   );

@@ -1,5 +1,12 @@
 import { ChevronIcon } from "@/src/components/dashboard/icons";
-import { BodySm, Hero, Lead, WarmCard } from "@/src/components/ui";
+import {
+  BodySm,
+  Hero,
+  Lead,
+  Skeleton,
+  SkeletonText,
+  WarmCard,
+} from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import type { AthleteProgramCard as AthleteProgramCardData } from "@hooper/api";
 import { Pressable, View } from "react-native";
@@ -111,5 +118,45 @@ export function CompactProgramCard({
       </View>
       <ChevronIcon size={16} color={colors.textTertiary} />
     </Pressable>
+  );
+}
+
+/** ActiveProgramCard's shape while the home screen loads — same card, same
+ * spacing, bars where the text goes. */
+export function ActiveProgramCardSkeleton() {
+  return (
+    <WarmCard className="mb-3 rounded-[20px] px-5 pt-5 pb-4">
+      <View className="mb-4">
+        <SkeletonText variant="hero" width="70%" onCard />
+        <SkeletonText variant="bodySm" width="45%" onCard className="mt-0.5" />
+      </View>
+      <View className="mb-2 flex-row items-center justify-between">
+        <SkeletonText variant="bodySm" width="35%" onCard />
+        <SkeletonText variant="lead" width={36} onCard />
+      </View>
+      <Skeleton height={5} radius={3} onCard />
+      <View className="mt-4 flex-row items-center justify-between gap-3">
+        <SkeletonText variant="bodySm" width="50%" onCard />
+        <SkeletonText variant="lead" width={80} onCard />
+      </View>
+    </WarmCard>
+  );
+}
+
+/** CompactProgramCard's shape while the home screen loads. */
+export function CompactProgramCardSkeleton() {
+  return (
+    <View className="bg-surface-2 mb-3 flex-row items-center gap-4 rounded-[20px] px-5 py-4">
+      <View className="flex-1">
+        <SkeletonText
+          variant="lead"
+          width="55%"
+          onCard
+          style={{ height: 17 * 1.3 }}
+        />
+        <SkeletonText variant="bodySm" width="70%" onCard className="mt-0.5" />
+      </View>
+      <ChevronIcon size={16} color={colors.textDisabled} />
+    </View>
   );
 }

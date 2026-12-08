@@ -10,6 +10,7 @@ import {
   getSessionDetail,
   listProgramSessions,
   type AthleteHome,
+  type AthleteSessionListItem,
 } from "@/src/services/program.service";
 import type { ProgramRow, SessionCompletionRow } from "@hooper/db";
 import { queryOptions } from "@tanstack/react-query";
@@ -167,4 +168,67 @@ export function takeHandedOffCompletion(
   handoffs.delete(sessionId);
   if (!entry || Date.now() - entry.at > HANDOFF_TTL_MS) return null;
   return entry.completion;
+}
+
+export /** What the "week fills up" moment (WeekProgressMoment) shows — the week the finished session belongs to, and
+ * the program's overall count, before and after this session. */
+type WeekMomentData = {
+  programName: string;
+  weekNumber: number;
+  /** The program's planned weeks, when known. */
+  totalWeeks: number | null;
+  sessionId: string;
+  /** That week's sessions in order, as they stood before this one counted.
+   * Any length — a week can hold one session or many. */
+  weekSessions: { id: string; position: number; done: boolean }[];
+  programTotal: number;
+  programDoneBefore: number;
+  programDoneAfter: number;
+};
+
+/** The finished session's program, and the week-progress moment for it —
+ * null data when there's nothing to show (no sessions in its week). Run
+ * once the attempt is completed: it reads the session list cached before
+ * completion (to know whether this was a redo of an already-done session),
+ * then fetches it fresh, which also leaves the program screen up to date for
+ * the athlete landing on it next. */
+export async function loadWeekMoment(
+  sessionId: string,
+  profileId: string,
+): Promise<{ programId: string; data: WeekMomentData | null }> {
+  const session = await queryClient.fetchQuery(sessionDetailQuery(sessionId));
+  const programId = session.program_id;
+  const list = programSessionsQuery(programId, profileId);
+  const before = queryClient.getQueryData(list.queryKey);
+  const [after, program] = await Promise.all([
+    queryClient.fetchQuery({ ...list, staleTime: 0 }),
+    queryClient.fetchQuery(programQuery(programId)),
+  ]);
+
+  const wasDone = before?.find((s) => s.id === sessionId)?.done ?? false;
+  // Just completed, whatever a racing read says.
+  const doneNow = (s: AthleteSessionListItem) => s.id === sessionId || s.done;
+  const week = after
+    .filter((s) => s.weekNumber === session.week_number)
+    .sort((a, b) => a.position - b.position);
+  if (week.length === 0) return { programId, data: null };
+
+  const programDoneAfter = after.filter(doneNow).length;
+  return {
+    programId,
+    data: {
+      programName: program.name,
+      weekNumber: session.week_number,
+      totalWeeks: program.weeks > 0 ? program.weeks : null,
+      sessionId,
+      weekSessions: week.map((s) => ({
+        id: s.id,
+        position: s.position,
+        done: s.id === sessionId ? wasDone : s.done,
+      })),
+      programTotal: after.length,
+      programDoneBefore: wasDone ? programDoneAfter : programDoneAfter - 1,
+      programDoneAfter,
+    },
+  };
 }

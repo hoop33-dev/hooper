@@ -241,12 +241,15 @@ function scrollTargetSession(
 function SessionWeekList({
   sessions,
   targetSessionId,
+  celebrateSessionId,
   onWeekLayout,
   onCurrentRowLayout,
   onSessionPress,
 }: {
   sessions: AthleteSessionListItem[];
   targetSessionId: string | null;
+  /** The session just finished, if we've landed here from completing it. */
+  celebrateSessionId?: string;
   onWeekLayout: (weekNumber: number, e: LayoutChangeEvent) => void;
   onCurrentRowLayout: (weekNumber: number, e: LayoutChangeEvent) => void;
   onSessionPress: (session: AthleteSessionListItem) => void;
@@ -270,7 +273,10 @@ function SessionWeekList({
                   : undefined
               }>
               <SessionRow
+                // Re-keyed so completing another session replays it.
+                key={session.id === celebrateSessionId ? "celebrate" : "row"}
                 session={session}
+                celebrate={session.id === celebrateSessionId}
                 onPress={() => onSessionPress(session)}
               />
             </View>
@@ -299,7 +305,11 @@ function useWarmNextSession(
 }
 
 export default function ProgramDetailScreen() {
-  const { programId } = useLocalSearchParams<{ programId: string }>();
+  const { programId, completed } = useLocalSearchParams<{
+    programId: string;
+    /** Set when arriving from finishing this session. */
+    completed?: string;
+  }>();
   const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
   // Both usually come from cache: the program row rides along on the home
@@ -351,6 +361,7 @@ export default function ProgramDetailScreen() {
             <SessionWeekList
               sessions={sessions}
               targetSessionId={targetSession?.id ?? null}
+              celebrateSessionId={completed}
               onWeekLayout={onWeekLayout}
               onCurrentRowLayout={onCurrentRowLayout}
               onSessionPress={(session) =>

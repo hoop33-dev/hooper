@@ -1,3 +1,4 @@
+import { WeekProgressMoment } from "@/src/components/training/WeekProgressMoment";
 import {
   Button,
   Caption,
@@ -12,7 +13,12 @@ import {
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
 import { queryClient } from "@/src/lib/queryClient";
-import { sessionDetailQuery } from "@/src/queries/training";
+import {
+  athleteHomeQuery,
+  loadWeekMoment,
+  sessionDetailQuery,
+  type WeekMomentData,
+} from "@/src/queries/training";
 import { getLogsForCompletion } from "@/src/services/measurementLog.service";
 import {
   completeSession,
@@ -269,15 +275,73 @@ function useCompletionSummary(
   };
 }
 
+/** After Done: the "week fills up" moment, then back to the session's
+ * program list — popping to it when it's already in the stack (started
+ * from there), or swapping it in (resumed from the home screen), using the
+ * stack's own transition either way. The moment is prepared as soon as the
+ * attempt is completed, so Done can show it straight away; if it couldn't
+ * be prepared, Done goes straight on. */
+function useFinishFlow(
+  completed: boolean,
+  sessionId: string | undefined,
+  athleteProfileId: string | undefined,
+) {
+  const router = useRouter();
+  const [prepared, setPrepared] = useState<{
+    programId: string;
+    data: WeekMomentData | null;
+  } | null>(null);
+  const [showing, setShowing] = useState(false);
+
+  useEffect(() => {
+    if (!completed || !sessionId || !athleteProfileId) return;
+    let cancelled = false;
+    async function prepare() {
+      try {
+        const result = await loadWeekMoment(sessionId!, athleteProfileId!);
+        if (!cancelled) setPrepared(result);
+      } catch (e) {
+        console.warn("Couldn't prepare the week moment", e);
+      }
+    }
+    prepare();
+    return () => {
+      cancelled = true;
+    };
+  }, [completed, sessionId, athleteProfileId]);
+
+  function leave() {
+    if (athleteProfileId)
+      void queryClient.invalidateQueries({
+        queryKey: athleteHomeQuery(athleteProfileId).queryKey,
+      });
+    if (!prepared) {
+      router.replace("/(app)/player");
+      return;
+    }
+    router.dismissTo({
+      pathname: "/(app)/training/program",
+      params: { programId: prepared.programId, completed: sessionId },
+    });
+  }
+
+  return {
+    moment: showing ? (prepared?.data ?? null) : null,
+    /** Shows the moment if there is one, otherwise leaves straight away. */
+    finish: () => (prepared?.data ? setShowing(true) : leave()),
+    leave,
+  };
+}
+
 export default function SessionCompleteScreen() {
   const { sessionCompletionId, sessionId } = useLocalSearchParams<{
     sessionCompletionId: string;
     sessionId: string;
   }>();
-  const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
   const { completion, sessionName, stats, lastRpe, finalizeError, retry } =
     useCompletionSummary(sessionCompletionId, sessionId, profile?.id);
+  const flow = useFinishFlow(!!completion, sessionId, profile?.id);
   // Starts null, then seeded from the athlete's last logged RPE (see
   // lastRpe/userTouchedRpeRef below) so a returning athlete can press Done
   // without dragging the slider when nothing's changed — RPE feeds coach
@@ -303,7 +367,7 @@ export default function SessionCompleteScreen() {
     setSubmitting(true);
     try {
       await setSessionEffortRpe(completion.id, rpe);
-      router.replace("/(app)/player");
+      flow.finish();
     } finally {
       setSubmitting(false);
     }
@@ -323,6 +387,9 @@ export default function SessionCompleteScreen() {
   }
 
   if (!completion) return <CompleteSkeleton />;
+
+  if (flow.moment)
+    return <WeekProgressMoment data={flow.moment} onFinish={flow.leave} />;
 
   return (
     <View className="bg-surface flex-1 px-6">

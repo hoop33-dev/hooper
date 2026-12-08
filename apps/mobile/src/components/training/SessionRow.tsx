@@ -10,12 +10,27 @@ import { colors } from "@/src/constants/theme";
 import { formatElapsed } from "@/src/lib/formatElapsed";
 import type { AthleteSessionListItem } from "@hooper/api";
 import { Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { ClockIcon, PlayIcon } from "./icons";
 
 type SessionRowProps = {
   session: AthleteSessionListItem;
   onPress: () => void;
+  /** Just finished: a green glow fades from the row and its tick pops in —
+   * the landing after the "week fills up" moment. Plays once, on mount. */
+  celebrate?: boolean;
+};
+
+const GLOW_FADE = {
+  from: { opacity: 1 },
+  to: { opacity: 0 },
+};
+
+const BADGE_POP = {
+  "0%": { transform: [{ scale: 0.5 }] },
+  "60%": { transform: [{ scale: 1.15 }] },
+  "100%": { transform: [{ scale: 1 }] },
 };
 
 function TrailingAffordance({
@@ -119,7 +134,11 @@ function SessionMeta({
   );
 }
 
-export function SessionRow({ session, onPress }: SessionRowProps) {
+export function SessionRow({
+  session,
+  onPress,
+  celebrate = false,
+}: SessionRowProps) {
   const {
     name,
     blockCount,
@@ -138,7 +157,38 @@ export function SessionRow({ session, onPress }: SessionRowProps) {
       onPress={onPress}
       className="mb-3 flex-row items-center gap-3.5 rounded-2xl border px-4 py-4"
       style={cardStyle(highlighted, done)}>
-      <StatusBadge done={done} highlighted={highlighted} position={position} />
+      {celebrate ? (
+        <Animated.View
+          pointerEvents="none"
+          className="absolute inset-0 rounded-2xl"
+          style={{
+            backgroundColor: "rgba(56,161,105,0.28)",
+            animationName: GLOW_FADE,
+            animationDuration: 1600,
+            animationDelay: 150,
+            animationTimingFunction: "ease-out",
+            animationFillMode: "both",
+          }}
+        />
+      ) : null}
+      <Animated.View
+        style={
+          celebrate
+            ? {
+                animationName: BADGE_POP,
+                animationDuration: 500,
+                animationDelay: 150,
+                animationTimingFunction: "ease-out",
+                animationFillMode: "both",
+              }
+            : undefined
+        }>
+        <StatusBadge
+          done={done}
+          highlighted={highlighted}
+          position={position}
+        />
+      </Animated.View>
 
       <View className="flex-1">
         <Title className={done ? "text-text-secondary" : "text-text-primary"}>

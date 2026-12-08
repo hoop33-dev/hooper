@@ -1,3 +1,8 @@
+import { PencilIcon } from "@/src/components/training/icons";
+import {
+  useOpenValueEditor,
+  ValueEditorHost,
+} from "@/src/components/training/ValueEditorHost";
 import { WeekProgressMoment } from "@/src/components/training/WeekProgressMoment";
 import {
   Button,
@@ -29,7 +34,7 @@ import { useAuthStore } from "@/src/stores/auth.store";
 import type { SessionCompletionRow } from "@hooper/db";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 const MINUTE_SECONDS = 60;
@@ -75,28 +80,75 @@ function SuccessBadge() {
   );
 }
 
+/** Longest duration the athlete can enter: a day. */
+const MAX_EDIT_MINUTES = 24 * 60;
+
+/** The duration tile: the time, with "Edit" under it opening the shared
+ * bottom value editor (in minutes) — for when the athlete forgot to pause,
+ * or to finish until later. A blank, zero or malformed entry keeps the
+ * current time. */
+function DurationStat({
+  seconds,
+  onChange,
+}: {
+  seconds: number;
+  onChange: (seconds: number) => void;
+}) {
+  const openEditor = useOpenValueEditor();
+  function edit() {
+    openEditor({
+      unitType: "Duration (minutes)",
+      initialValue: Math.max(1, Math.round(seconds / MINUTE_SECONDS)),
+      showApplyForward: false,
+      onCommit: (minutes) => {
+        if (minutes == null || minutes < 1) return;
+        const clamped = Math.min(MAX_EDIT_MINUTES, Math.round(minutes));
+        onChange(clamped * MINUTE_SECONDS);
+      },
+      onApplyForward: () => {},
+    });
+  }
+  return (
+    <Pressable
+      onPress={edit}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={`Duration ${formatDuration(seconds)}. Edit`}
+      className="border-border-subtle flex-1 items-center py-4"
+      style={{ borderRightWidth: 1 }}>
+      <H2 className="text-center">{formatDuration(seconds)}</H2>
+      <View className="mt-0.5 flex-row items-center gap-1">
+        <PencilIcon size={12} color={colors.brandLightOrange} />
+        <Caption style={{ color: colors.brandLightOrange }}>Edit</Caption>
+      </View>
+    </Pressable>
+  );
+}
+
 function StatsRow({
   durationSeconds,
+  onDurationChange,
   sets,
   exercises,
 }: {
   durationSeconds: number;
+  onDurationChange: (seconds: number) => void;
   /** Null while the (non-blocking) summary load is pending or failed. */
   sets: number | null;
   exercises: number | null;
 }) {
   const stats: [string, string][] = [
-    ["Duration", formatDuration(durationSeconds)],
     ["Sets", sets == null ? "—" : String(sets)],
     ["Exercises", exercises == null ? "—" : String(exercises)],
   ];
   return (
     <View className="bg-surface-2 mb-5 w-full flex-row overflow-hidden rounded-2xl">
+      <DurationStat seconds={durationSeconds} onChange={onDurationChange} />
       {stats.map(([label, value], i) => (
         <View
           key={label}
           className="border-border-subtle flex-1 items-center py-4"
-          style={{ borderRightWidth: i < 2 ? 1 : 0 }}>
+          style={{ borderRightWidth: i < 1 ? 1 : 0 }}>
           <H2 className="text-center">{value}</H2>
           <Caption className="mt-0.5">{label}</Caption>
         </View>
@@ -349,6 +401,8 @@ export default function SessionCompleteScreen() {
   // never a fabricated mid-range guess.
   const [rpe, setRpe] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The athlete's corrected duration; null keeps the timed one.
+  const [editedSeconds, setEditedSeconds] = useState<number | null>(null);
   // Guards against the cosmetic lastRpe fetch overwriting a value the
   // athlete has already dragged the slider to themselves.
   const userTouchedRpeRef = useRef(false);
@@ -366,7 +420,7 @@ export default function SessionCompleteScreen() {
     if (!completion || submitting || rpe === null) return;
     setSubmitting(true);
     try {
-      await setSessionEffortRpe(completion.id, rpe);
+      await setSessionEffortRpe(completion.id, rpe, editedSeconds ?? undefined);
       flow.finish();
     } finally {
       setSubmitting(false);
@@ -392,27 +446,32 @@ export default function SessionCompleteScreen() {
     return <WeekProgressMoment data={flow.moment} onFinish={flow.leave} />;
 
   return (
-    <View className="bg-surface flex-1 px-6">
-      <View className="flex-1 items-center justify-center">
-        <SuccessBadge />
-        <H2 className="mb-1">Session done.</H2>
-        <Caption className="mb-7">{sessionName || " "}</Caption>
-        <StatsRow
-          durationSeconds={completion.active_duration_seconds ?? 0}
-          sets={stats?.sets ?? null}
-          exercises={stats?.exercises ?? null}
-        />
-        <RpeCard rpe={rpe} onChange={handleRpeChange} />
+    <ValueEditorHost>
+      <View className="bg-surface flex-1 px-6">
+        <View className="flex-1 items-center justify-center">
+          <SuccessBadge />
+          <H2 className="mb-1">Session done.</H2>
+          <Caption className="mb-7">{sessionName || " "}</Caption>
+          <StatsRow
+            durationSeconds={
+              editedSeconds ?? completion.active_duration_seconds ?? 0
+            }
+            onDurationChange={setEditedSeconds}
+            sets={stats?.sets ?? null}
+            exercises={stats?.exercises ?? null}
+          />
+          <RpeCard rpe={rpe} onChange={handleRpeChange} />
+        </View>
+        <View className="pb-9">
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={submitting || rpe === null}
+            onPress={handleDone}>
+            {submitting ? <ActivityIndicator color="#fff" /> : "Done"}
+          </Button>
+        </View>
       </View>
-      <View className="pb-9">
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={submitting || rpe === null}
-          onPress={handleDone}>
-          {submitting ? <ActivityIndicator color="#fff" /> : "Done"}
-        </Button>
-      </View>
-    </View>
+    </ValueEditorHost>
   );
 }

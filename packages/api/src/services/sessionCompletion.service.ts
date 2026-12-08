@@ -256,11 +256,24 @@ export async function getLastEffortRpe(
 export async function setSessionEffortRpe(
   sessionCompletionId: string,
   effortRpe: number,
+  /** The athlete's corrected duration (they forgot to pause, or to finish
+   * on time), replacing the timed one. Omit to keep the timed duration. */
+  activeDurationSeconds?: number,
 ): Promise<SessionCompletionRow> {
   const client = getClient();
   const { data, error } = await client
     .from("session_completions")
-    .update({ effort_rpe: effortRpe })
+    .update(
+      activeDurationSeconds === undefined
+        ? { effort_rpe: effortRpe }
+        : {
+            effort_rpe: effortRpe,
+            active_duration_seconds: Math.max(
+              0,
+              Math.round(activeDurationSeconds),
+            ),
+          },
+    )
     .eq("id", sessionCompletionId)
     .select()
     .single();

@@ -20,7 +20,7 @@ import { useAuthStore } from "@/src/stores/auth.store";
 import type { AthleteSessionDetail } from "@hooper/api";
 import type { SessionCompletionRow } from "@hooper/db";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 
@@ -142,6 +142,23 @@ function usePerfRenderMarks(ready: boolean) {
   }, [ready]);
 }
 
+/** TEMPORARY (perfTrace): when a block change has committed and painted —
+ * pair with the pager's "finger lifted" mark. */
+function usePerfBlockMarks(blockIdx: number) {
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    perfMark(`block ${blockIdx} committed`);
+    const frame = requestAnimationFrame(() =>
+      perfMark(`block ${blockIdx} painted`),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [blockIdx]);
+}
+
 function PlayerLoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <View className="bg-surface flex-1 items-center justify-center px-8">
@@ -167,6 +184,7 @@ export default function SessionPlayerScreen() {
   const curBlock = session?.blocks[blockIdx] ?? null;
   const blockScrollX = useSharedValue(0);
   usePerfRenderMarks(!!session && !!completion);
+  usePerfBlockMarks(blockIdx);
 
   if (player.loadError) {
     return <PlayerLoadError onRetry={player.retryLoad} />;
@@ -182,7 +200,7 @@ export default function SessionPlayerScreen() {
       <View className="bg-surface flex-1">
         <BlockProgressHeader
           blockCount={session.blocks.length}
-          blockIdx={blockIdx}
+          scrollX={blockScrollX}
           doneFlags={doneFlags}
           paused={player.paused}
           pausing={player.pausing}

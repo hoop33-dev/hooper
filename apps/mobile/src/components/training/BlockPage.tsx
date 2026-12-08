@@ -6,8 +6,8 @@ import {
 } from "@/src/hooks/useBlockAutoScroll";
 import { isSequenceBlockExercise } from "@/src/lib/sequenceDisplay";
 import type { AthleteBlock } from "@hooper/api";
-import { useMemo } from "react";
-import { ScrollView, View } from "react-native";
+import { memo, useMemo } from "react";
+import { ScrollView, View, type LayoutRectangle } from "react-native";
 
 import {
   ExerciseSetsCard,
@@ -120,36 +120,27 @@ function BlockHeader({
   );
 }
 
-/** A single block's vertically-scrolling exercise list — one page inside the
- * horizontal block pager in BlockContent. */
-export function BlockPage({
+type BlockCardsProps = Omit<BlockPageProps, "isActive"> & {
+  rounds: number;
+  onCardLayout: (id: string, layout: LayoutRectangle) => void;
+};
+
+/** The block's header and cards. Memoised apart from the page so a page
+ * becoming (or ceasing to be) the active one — which only matters to its
+ * auto-scroll — doesn't re-render every card in it: that was most of the
+ * ~200ms a block switch spent rendering. */
+const BlockCards = memo(function BlockCards({
   block,
-  isActive,
+  rounds,
   setsByBlockExercise,
   onValueChange,
   onApplyForward,
   onSetDone,
   onSetManyDone,
-}: BlockPageProps) {
-  const rounds = block.sets ?? block.exercises[0]?.sets ?? 0;
-  const {
-    scrollRef,
-    onViewportLayout,
-    onScroll,
-    onContentSizeChange,
-    registerCardLayout,
-  } = useBlockPageAutoScroll(block, isActive, setsByBlockExercise, rounds);
-
+  onCardLayout,
+}: BlockCardsProps) {
   return (
-    <ScrollView
-      ref={scrollRef}
-      onLayout={onViewportLayout}
-      onScroll={onScroll}
-      onContentSizeChange={onContentSizeChange}
-      scrollEventThrottle={16}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ padding: 20, paddingBottom: 24 }}
-      className="flex-1">
+    <>
       <BlockHeader block={block} rounds={rounds} />
 
       {block.is_superset ? (
@@ -160,13 +151,13 @@ export function BlockPage({
           onApplyForward={onApplyForward}
           onSetDone={onSetDone}
           onSetManyDone={onSetManyDone}
-          onCardLayout={registerCardLayout}
+          onCardLayout={onCardLayout}
         />
       ) : (
         block.exercises.map((be) => (
           <View
             key={be.id}
-            onLayout={(e) => registerCardLayout(be.id, e.nativeEvent.layout)}>
+            onLayout={(e) => onCardLayout(be.id, e.nativeEvent.layout)}>
             <PlacementCard
               blockExercise={be}
               sets={setsByBlockExercise[be.id] ?? []}
@@ -182,6 +173,43 @@ export function BlockPage({
           </View>
         ))
       )}
+    </>
+  );
+});
+
+/** A single block's vertically-scrolling exercise list — one page inside the
+ * horizontal block pager in BlockContent. */
+export const BlockPage = memo(function BlockPage({
+  isActive,
+  ...cards
+}: BlockPageProps) {
+  const { block, setsByBlockExercise } = cards;
+  const rounds = block.sets ?? block.exercises[0]?.sets ?? 0;
+  const {
+    scrollRef,
+    onViewportLayout,
+    onScroll,
+    onScrollBeginDrag,
+    onContentSizeChange,
+    registerCardLayout,
+  } = useBlockPageAutoScroll(block, isActive, setsByBlockExercise, rounds);
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      onLayout={onViewportLayout}
+      onScroll={onScroll}
+      onScrollBeginDrag={onScrollBeginDrag}
+      onContentSizeChange={onContentSizeChange}
+      scrollEventThrottle={16}
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={{ padding: 20, paddingBottom: 24 }}
+      className="flex-1">
+      <BlockCards
+        {...cards}
+        rounds={rounds}
+        onCardLayout={registerCardLayout}
+      />
     </ScrollView>
   );
-}
+});

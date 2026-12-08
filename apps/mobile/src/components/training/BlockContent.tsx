@@ -1,7 +1,7 @@
 import { useBlockAutoAdvance } from "@/src/hooks/useBlockAutoAdvance";
 import { useBlockPager } from "@/src/hooks/useBlockPager";
 import type { AthleteBlock } from "@hooper/api";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWindowDimensions, View } from "react-native";
 import Animated, { type SharedValue } from "react-native-reanimated";
 
@@ -34,6 +34,28 @@ type BlockContentProps = {
 
 /** How far from the block in view each mount stage reaches. */
 const MOUNT_REACH = [0, 1, Infinity];
+
+type PageHandlers = Pick<
+  BlockContentProps,
+  "onValueChange" | "onApplyForward" | "onSetDone" | "onSetManyDone"
+>;
+
+/** The page handlers with identities that never change, calling whatever
+ * the latest render passed. The player recreates its handlers every render,
+ * which defeated BlockPage's memo — so switching blocks re-rendered every
+ * card in every block, holding up the new block's header pills and footer
+ * by up to a second. */
+function useStableHandlers(latest: PageHandlers): PageHandlers {
+  const ref = useRef(latest);
+  ref.current = latest;
+  const [stable] = useState<PageHandlers>(() => ({
+    onValueChange: (...a) => ref.current.onValueChange(...a),
+    onApplyForward: (...a) => ref.current.onApplyForward(...a),
+    onSetDone: (...a) => ref.current.onSetDone(...a),
+    onSetManyDone: (...a) => ref.current.onSetManyDone(...a),
+  }));
+  return stable;
+}
 
 /** 0 on the first render, then one step per frame up to `last`. */
 function useMountStage(last: number): number {
@@ -81,6 +103,12 @@ export function BlockContent({
   // the block in view first, its neighbours a frame later (so a swipe either
   // way has content), then the rest.
   const stage = useMountStage(2);
+  const handlers = useStableHandlers({
+    onValueChange,
+    onApplyForward,
+    onSetDone,
+    onSetManyDone,
+  });
 
   return (
     <Animated.ScrollView
@@ -104,10 +132,7 @@ export function BlockContent({
               block={block}
               isActive={i === blockIdx}
               setsByBlockExercise={setsByBlockExercise}
-              onValueChange={onValueChange}
-              onApplyForward={onApplyForward}
-              onSetDone={onSetDone}
-              onSetManyDone={onSetManyDone}
+              {...handlers}
             />
           ) : null}
         </View>

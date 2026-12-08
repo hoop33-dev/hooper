@@ -13,13 +13,21 @@ import Animated, {
 // tab bar's visible area, so it doesn't land flush against it.
 const EDGE_PADDING = 16;
 
+/** Matches BlockTabs' contentContainerStyle paddingHorizontal. */
+const STRIP_PADDING = 16;
+
 /**
- * Keeps the active tab scrolled into view, entirely on the UI thread. The
- * tracked reaction value folds "which tab" and "is its layout measured
- * yet" into one number so it also re-fires the moment a previously
- * unmeasured active tab's layout resolves — not just on index changes —
- * which matters when resuming a session mid-way through, where the active
- * tab can start off-screen with nothing else to nudge it into view.
+ * Keeps the underline on screen, entirely on the UI thread: every frame the
+ * pager moves, the tab strip scrolls (unanimated) just enough to keep the
+ * underline's current span — interpolated between the two tabs it's
+ * travelling between — inside the visible area. So the strip glides along
+ * with the swipe instead of waiting for it to pass halfway and then
+ * animating to catch up.
+ *
+ * Only the pager's position and the tab measurements are tracked — not the
+ * strip's own scroll — so an athlete scrolling the tab strip by hand isn't
+ * fought; it re-fires when a tab's layout resolves too, which brings an
+ * off-screen active tab into view when resuming mid-session.
  */
 function useAutoScrollActiveTab(
   scrollX: SharedValue<number>,
@@ -33,29 +41,60 @@ function useAutoScrollActiveTab(
 ) {
   useAnimatedReaction(
     () => {
-      if (tabCount === 0 || pageWidth === 0) return -1;
-      const progress = Math.round(
-        Math.min(tabCount - 1, Math.max(0, scrollX.value / pageWidth)),
-      );
-      const measured = widths.value[progress] >= 0 && viewportWidth.value > 0;
-      return measured ? progress * 2 + 1 : progress * 2;
-    },
-    (result) => {
-      if (result < 0 || result % 2 === 0) return;
-      const index = (result - 1) / 2;
-      const width = widths.value[index];
-      const x = xs.value[index];
-      const visibleStart = tabScrollX.value;
-      const visibleEnd = visibleStart + viewportWidth.value;
-      let target: number | null = null;
-      if (x < visibleStart + EDGE_PADDING) {
-        target = Math.max(0, x - EDGE_PADDING);
-      } else if (x + width > visibleEnd - EDGE_PADDING) {
-        target = x + width - viewportWidth.value + EDGE_PADDING;
+      if (tabCount === 0 || pageWidth === 0 || viewportWidth.value <= 0) {
+        return null;
       }
-      if (target !== null) scrollTo(tabsScrollRef, target, 0, true);
+      const span = indicatorSpan(
+        scrollX.value / pageWidth,
+        tabCount,
+        xs,
+        widths,
+      );
+      if (!span) return null;
+      const last = tabCount - 1;
+      const contentWidth = xs.value[last] + widths.value[last] + STRIP_PADDING;
+      return {
+        ...span,
+        maxScroll: Math.max(0, contentWidth - viewportWidth.value),
+      };
+    },
+    (span) => {
+      if (!span) return;
+      const viewport = viewportWidth.value;
+      const current = tabScrollX.value;
+      const lowest = span.x + span.width - viewport + EDGE_PADDING;
+      const highest = span.x - EDGE_PADDING;
+      const target = Math.min(
+        span.maxScroll,
+        Math.max(0, Math.min(highest, Math.max(lowest, current))),
+      );
+      if (Math.abs(target - current) < 0.5) return;
+      tabScrollX.value = target;
+      scrollTo(tabsScrollRef, target, 0, false);
     },
   );
+}
+
+/** The underline's span within the tab strip at pager position `progress`
+ * (in pages), or null until both tabs it spans are measured. */
+function indicatorSpan(
+  progress: number,
+  tabCount: number,
+  xs: SharedValue<number[]>,
+  widths: SharedValue<number[]>,
+): { x: number; width: number } | null {
+  "worklet";
+  const p = Math.min(tabCount - 1, Math.max(0, progress));
+  const i0 = Math.floor(p);
+  const i1 = Math.min(tabCount - 1, i0 + 1);
+  const w0 = widths.value[i0];
+  const w1 = widths.value[i1];
+  if (w0 < 0 || w1 < 0) return null;
+  const frac = p - i0;
+  return {
+    x: xs.value[i0] + (xs.value[i1] - xs.value[i0]) * frac,
+    width: w0 + (w1 - w0) * frac,
+  };
 }
 
 /**
@@ -126,26 +165,14 @@ export function useBlockTabsIndicator(
   );
 
   const indicatorStyle = useAnimatedStyle(() => {
-    if (tabCount === 0 || pageWidth === 0) {
-      return { transform: [{ translateX: 0 }], width: 0 };
-    }
-    const progress = Math.min(
-      tabCount - 1,
-      Math.max(0, scrollX.value / pageWidth),
-    );
-    const i0 = Math.floor(progress);
-    const i1 = Math.min(tabCount - 1, i0 + 1);
-    const w0 = widths.value[i0];
-    const w1 = widths.value[i1];
-    if (w0 < 0 || w1 < 0) {
-      return { transform: [{ translateX: 0 }], width: 0 };
-    }
-    const x0 = xs.value[i0];
-    const x1 = xs.value[i1];
-    const frac = progress - i0;
+    const span =
+      tabCount > 0 && pageWidth > 0
+        ? indicatorSpan(scrollX.value / pageWidth, tabCount, xs, widths)
+        : null;
+    if (!span) return { transform: [{ translateX: 0 }], width: 0 };
     return {
-      transform: [{ translateX: x0 + (x1 - x0) * frac - tabScrollX.value }],
-      width: w0 + (w1 - w0) * frac,
+      transform: [{ translateX: span.x - tabScrollX.value }],
+      width: span.width,
     };
   });
 

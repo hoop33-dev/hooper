@@ -167,6 +167,13 @@ export function useBlockAutoScroll(isActive: boolean, items: AutoScrollItem[]) {
   return {
     scrollRef,
     viewportHeight,
+    // The athlete scrolled this block themselves (often straight after
+    // swiping to it, before it's reported active) — their position wins:
+    // never jump it to the first incomplete card afterwards.
+    onScrollBeginDrag: () => {
+      hasAutoScrolledRef.current = true;
+      pendingScroll.current = null;
+    },
     onViewportLayout: (e: LayoutChangeEvent) =>
       setViewportHeight(e.nativeEvent.layout.height),
     onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => {

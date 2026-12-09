@@ -1,15 +1,10 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { styled } from "nativewind";
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 import { ImageBackground, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import {
-  CoachConnectIllustration,
-  CourtIllustration,
-  ProgressIllustration,
-} from "@/src/components/splash/illustrations";
 import { Body, Button, Carousel, H2, Label, Logo } from "@/src/components/ui";
 import { shadows } from "@/src/constants/theme";
 import { warmSignIn } from "@/src/services/auth.service";
@@ -25,7 +20,6 @@ type Slide = {
   label: string;
   headline: string;
   body: string;
-  illustration: ReactNode;
 };
 
 const SLIDES: Slide[] = [
@@ -34,21 +28,18 @@ const SLIDES: Slide[] = [
     label: "Train smart",
     headline: "Your court.\nYour rules.",
     body: "Structured programs built by your coach, delivered straight to your pocket.",
-    illustration: <CourtIllustration />,
   },
   {
     id: "coach-connect",
     label: "Coach connect",
     headline: "Your team.\nYour programs.",
     body: "Coaches build programs, assign exercises, and track results.",
-    illustration: <CoachConnectIllustration />,
   },
   {
     id: "track-progress",
     label: "Track progress",
     headline: "Numbers\ndon't lie.",
     body: "Sets, reps, and sessions are logged and visualised so you can see the gains.",
-    illustration: <ProgressIllustration />,
   },
 ];
 
@@ -87,10 +78,6 @@ export default function SplashScreen() {
             autoAdvanceMs={6000}
             renderItem={(slide) => (
               <View className="items-center">
-                <View className="mb-5 h-[140px] w-[200px]">
-                  {slide.illustration}
-                </View>
-
                 <Label className="text-brand-orange mb-2.5">
                   {slide.label}
                 </Label>

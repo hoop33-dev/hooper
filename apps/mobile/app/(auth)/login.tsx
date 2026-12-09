@@ -183,10 +183,11 @@ export default function LoginScreen() {
           </View>
         </KeyboardAwareScrollView>
 
-        {/* CTA */}
-        <KeyboardStickyView>
+        {/* CTA — pb-6 lines the button up with the splash screen's; the opened
+            offset takes the extra 10.5px back off when it's above the keyboard. */}
+        <KeyboardStickyView offset={{ closed: 0, opened: 10.5 }}>
           <StyledSafeAreaView edges={["bottom"]} className="bg-surface">
-            <View className="gap-3 px-6 py-3">
+            <View className="gap-3 px-6 pt-3 pb-6">
               <Button
                 onPress={handleSignIn}
                 disabled={isSubmitting}

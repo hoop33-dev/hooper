@@ -93,7 +93,6 @@ per-platform — web uses `@supabase/ssr` (per-request, cookie-based) under
 - `dashboard/` — dashboard shell: `DashboardLayout`, `DashboardHeader`, `BottomNav`, `Avatar`, `GuardianLock`, `icons`.
 - `auth/` — `RoleIcons`, `AgeGateModal`, `DisclosureLabel`.
 - `profile/` — `DiscardChangesModal`, `PhotoSourceSheet`.
-- `splash/` — `illustrations`.
 - Components receive data as props. Architecture is enforced by dependency-cruiser
   (`components-not-data-layer`): components must not import services or the Supabase client.
 

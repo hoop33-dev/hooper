@@ -319,10 +319,13 @@ function useSkipWithoutForm(
     async function start() {
       setError(false);
       try {
-        handOffCompletion(
-          await startOrResumeSession(sessionId, athleteProfileId!),
+        const completion = await startOrResumeSession(
+          sessionId,
+          athleteProfileId!,
         );
+        // Backed out meanwhile: don't leave a handoff nobody will take.
         if (!mounted.current) return;
+        handOffCompletion(completion);
         router.replace({
           pathname: "/(app)/training/play",
           params: { sessionId },

@@ -12,6 +12,8 @@ import {
 import { ResumeSessionCard } from "@/src/components/training/ResumeSessionCard";
 import {
   Body,
+  Button,
+  Lead,
   Overline,
   SkeletonGroup,
   SkeletonText,
@@ -111,6 +113,20 @@ function ProgramsSection({
 
 /** The home screen's programs while they load: one active card and two
  * compact ones, under their section labels. */
+/** No cards to show and the last fetch failed (e.g. first launch offline). */
+function HomeLoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <View className="items-center px-8 py-12">
+      <Lead className="mb-4 text-center">
+        Couldn&apos;t load your programs.
+      </Lead>
+      <Button variant="primary" size="md" onPress={onRetry}>
+        Try again
+      </Button>
+    </View>
+  );
+}
+
 function ProgramsSectionSkeleton() {
   return (
     <SkeletonGroup className="px-5">
@@ -127,17 +143,27 @@ function ProgramsSectionSkeleton() {
   );
 }
 
+/** Cached cards (from this session, or persisted from the last one) render
+ * immediately and refresh quietly behind; a skeleton shows only when there's
+ * nothing cached at all. Usually already in flight from sign-in.
+ * `loadFailed`: nothing to show and the last fetch errored. */
+function useAthleteHome(profileId: string | undefined) {
+  const query = useQuery({
+    ...athleteHomeQuery(profileId ?? ""),
+    enabled: !!profileId,
+  });
+  return {
+    home: query.data,
+    refetch: query.refetch,
+    loadFailed: !query.data && query.isError && !query.isFetching,
+  };
+}
+
 export default function PlayerDashboard() {
   const user = useDashboardUser();
   const profile = useAuthStore((s) => s.profile);
   const router = useRouter();
-  // Cached cards (from this session, or persisted from the last one) render
-  // immediately and refresh quietly behind; a spinner shows only when there's
-  // nothing cached at all. Usually already in flight from sign-in.
-  const { data: home, refetch } = useQuery({
-    ...athleteHomeQuery(profile?.id ?? ""),
-    enabled: !!profile,
-  });
+  const { home, refetch, loadFailed } = useAthleteHome(profile?.id);
   const cards = home?.cards;
   const resume = home?.resume;
   const [refreshing, setRefreshing] = useState(false);
@@ -192,7 +218,9 @@ export default function PlayerDashboard() {
             initials={user.initials}
             imageUrl={user.avatarUrl}
           />
-          {cards === undefined ? (
+          {loadFailed ? (
+            <HomeLoadError onRetry={() => refetch()} />
+          ) : cards === undefined ? (
             <ProgramsSectionSkeleton />
           ) : (
             <>

@@ -94,6 +94,23 @@ export async function startOrResumeSession(
   throw new Error(error.message);
 }
 
+/** How many finished attempts the athlete has at this session — more than
+ * one right after completing means the one just finished was a redo. */
+export async function countCompletedAttempts(
+  sessionId: string,
+  athleteProfileId: string,
+): Promise<number> {
+  const client = getClient();
+  const { count, error } = await client
+    .from("session_completions")
+    .select("id", { count: "exact", head: true })
+    .eq("session_id", sessionId)
+    .eq("athlete_profile_id", athleteProfileId)
+    .eq("status", "completed");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
 /** Postgres unique_violation — Supabase surfaces the SQLSTATE on `.code`. */
 function isUniqueViolation(error: { code?: string }): boolean {
   return error.code === "23505";

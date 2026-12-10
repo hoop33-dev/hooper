@@ -181,10 +181,9 @@ async function loadSessionPlayerData(
     ),
   ]);
   perfMark("all data in");
-  // Single use: once this attempt logs sets, these "last values" are stale.
-  queryClient.removeQueries({
-    queryKey: sessionPrefillQuery(athleteProfileId, sessionId).queryKey,
-  });
+  // Single use: once this attempt logs sets, these "last values" are stale —
+  // and so is every other session's that shares an exercise with it.
+  queryClient.removeQueries({ queryKey: ["sessionPrefill", athleteProfileId] });
   const setsState = buildInitialSetsState(session, logs, prefill);
   perfMark("sets state built");
   const firstIncomplete = session.blocks.findIndex(

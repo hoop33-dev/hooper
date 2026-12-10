@@ -96,13 +96,17 @@ function DurationStat({
 }) {
   const openEditor = useOpenValueEditor();
   function edit() {
+    const initialMinutes = Math.max(1, Math.round(seconds / MINUTE_SECONDS));
     openEditor({
       unitType: "Duration (minutes)",
-      initialValue: Math.max(1, Math.round(seconds / MINUTE_SECONDS)),
+      initialValue: initialMinutes,
       showApplyForward: false,
       onCommit: (minutes) => {
         if (minutes == null || minutes < 1) return;
         const clamped = Math.min(MAX_EDIT_MINUTES, Math.round(minutes));
+        // Confirming the shown value unchanged keeps the exact timed
+        // duration rather than rounding it to whole minutes.
+        if (clamped === initialMinutes) return;
         onChange(clamped * MINUTE_SECONDS);
       },
       onApplyForward: () => {},
@@ -288,6 +292,11 @@ function useCompletionSummary(
         }
         return;
       }
+      // The sets just logged are now everyone's "last values".
+      if (athleteProfileId)
+        queryClient.removeQueries({
+          queryKey: ["sessionPrefill", athleteProfileId],
+        });
       if (cancelled) return;
       setCompletion(finalized);
 

@@ -12,6 +12,7 @@ import {
   type AthleteHome,
   type AthleteSessionListItem,
 } from "@/src/services/program.service";
+import { countCompletedAttempts } from "@/src/services/sessionCompletion.service";
 import type { ProgramRow, SessionCompletionRow } from "@hooper/db";
 import { queryOptions } from "@tanstack/react-query";
 
@@ -186,6 +187,12 @@ type WeekMomentData = {
   programDoneAfter: number;
 };
 
+/** Whether the attempt just finished was a redo: another finished attempt
+ * at the same session exists besides it. */
+async function wasRedo(sessionId: string, profileId: string): Promise<boolean> {
+  return (await countCompletedAttempts(sessionId, profileId)) > 1;
+}
+
 /** The finished session's program, and the week-progress moment for it —
  * null data when there's nothing to show (no sessions in its week). Run
  * once the attempt is completed: it reads the session list cached before
@@ -200,12 +207,17 @@ export async function loadWeekMoment(
   const programId = session.program_id;
   const list = programSessionsQuery(programId, profileId);
   const before = queryClient.getQueryData(list.queryKey);
-  const [after, program] = await Promise.all([
+  const [after, program, wasDone] = await Promise.all([
     queryClient.fetchQuery({ ...list, staleTime: 0 }),
     queryClient.fetchQuery(programQuery(programId)),
+    // Without a cached list from before completion (resumed from home with
+    // the program outside the prefetch, or the cache expired), ask the
+    // server: another finished attempt besides this one means a redo.
+    before
+      ? (before.find((s) => s.id === sessionId)?.done ?? false)
+      : wasRedo(sessionId, profileId),
   ]);
 
-  const wasDone = before?.find((s) => s.id === sessionId)?.done ?? false;
   // Just completed, whatever a racing read says.
   const doneNow = (s: AthleteSessionListItem) => s.id === sessionId || s.done;
   const week = after

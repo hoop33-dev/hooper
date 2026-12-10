@@ -21,19 +21,18 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  // Warm-up ping: the app sends this when its splash/sign-in screen opens.
-  // Booting this function is only part of a cold sign-in — after a quiet
-  // spell the database and auth calls each pay a connection warm-up too —
-  // so it also makes one cheap call down each path (read-only, nothing
-  // returned) while the athlete is still typing.
+  // Warm-up ping: the app sends this when its splash/sign-in screen opens,
+  // so the function has booted by the time the athlete submits. It also
+  // opens the function's connection to Auth via the public health endpoint.
+  // This runs before the throttle and the function is --no-verify-jwt, so it
+  // must stay unprivileged: no service-role DB or Auth Admin calls here.
   if (req.method === "GET") {
-    const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-    await Promise.allSettled([
-      admin.from("profiles").select("id").limit(1),
-      admin.auth.admin.listUsers({ page: 1, perPage: 1 }),
-    ]);
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/health`);
+      await res.body?.cancel();
+    } catch {
+      // Best effort — the boot is what matters.
+    }
     return json(200, { ok: true });
   }
 

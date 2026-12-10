@@ -702,10 +702,14 @@ export async function getAthleteHome(
   if (!candidates) return { cards, resume: null };
   const visible = new Set(cards.map((c) => c.program.id));
   try {
-    const resume = await resolveResume(
+    let resume = await resolveResume(
       athleteProfileId,
       candidates.filter((c) => visible.has(c.sessions.program_id)),
     );
+    // A full unscoped page can be all leftovers (hidden programs, stale
+    // attempts) crowding out a live one — retry scoped to what's visible.
+    if (!resume && candidates.length >= RESUME_CANDIDATES_UNSCOPED)
+      resume = await getResumableSession(athleteProfileId, [...visible]);
     return { cards, resume };
   } catch {
     return { cards, resume: null };

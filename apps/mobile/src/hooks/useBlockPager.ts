@@ -136,8 +136,12 @@ export function useBlockPager({
       settleTimer.current = null;
       const index = pageAt(settleOffsetX.current, pageWidth, blockCount);
       perfMark(`pager: settled on page ${index}`);
+      // Compare with what was last reported, not this render's blockIdx: the
+      // finger-lift guess may have reported a different page since the timer
+      // was armed, and a wrong guess must still be corrected.
+      const reported = lastReportedIdx.current;
       lastReportedIdx.current = index;
-      if (index !== blockIdx) onBlockIdxChange(index);
+      if (index !== reported) onBlockIdxChange(index);
     }, SETTLE_QUIET_MS);
   }
 

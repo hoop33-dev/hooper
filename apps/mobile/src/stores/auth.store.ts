@@ -47,8 +47,11 @@ async function fetchProfileAndRole(
   primaryRole: RoleType | null;
   isVerified: boolean;
   hasRealEmail: boolean;
+  /** A read errored (network, server) — a null profile/role here means
+   * "unknown", not "gone". */
+  readFailed: boolean;
 }> {
-  const { data: profileData } = await supabase
+  const { data: profileData, error: profileError } = await supabase
     .from("profiles")
     .select("*")
     .eq("auth_user_id", userId)
@@ -76,10 +79,11 @@ async function fetchProfileAndRole(
       primaryRole: null,
       isVerified,
       hasRealEmail: true,
+      readFailed: !!profileError,
     };
   }
 
-  const [{ data: roleData }, userResult] = await Promise.all([
+  const [{ data: roleData, error: roleError }, userResult] = await Promise.all([
     supabase
       .from("user_roles")
       .select("role")
@@ -105,6 +109,7 @@ async function fetchProfileAndRole(
     primaryRole: (roleData?.role ?? null) as RoleType | null,
     isVerified,
     hasRealEmail: profileData.has_real_email,
+    readFailed: !!roleError,
   };
 }
 
@@ -269,15 +274,19 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
       } = await supabase.auth.getSession();
       if (!session) return;
 
-      const { profile, primaryRole, isVerified, hasRealEmail } =
+      const { profile, primaryRole, isVerified, hasRealEmail, readFailed } =
         await fetchProfileAndRole(session.user.id, true, session);
 
       const needsVerification = hasRealEmail && !isVerified;
 
-      // An unreadable profile (RLS timing, transient error) keeps the one
-      // already on screen rather than blanking it.
-      const nextProfile = profile ?? get().profile;
-      const nextRole = primaryRole ?? get().primaryRole;
+      // A failed read keeps what's already on screen rather than blanking it.
+      // A clean read that finds no profile or role means it really is gone
+      // (deleted, role removed) — apply that so the cached cold-start copy
+      // doesn't keep the athlete in a dashboard they've lost.
+      const nextProfile = readFailed ? (profile ?? get().profile) : profile;
+      const nextRole = readFailed
+        ? (primaryRole ?? get().primaryRole)
+        : primaryRole;
       set({
         session,
         profile: nextProfile,
@@ -287,8 +296,8 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
           ? (get().pendingVerificationEmail ?? session.user.email ?? null)
           : null,
       });
-      if (needsVerification) void clearAuthProfile();
-      else if (nextProfile)
+      if (needsVerification || !nextProfile) void clearAuthProfile();
+      else
         void writeAuthProfile({
           userId: session.user.id,
           profile: nextProfile,

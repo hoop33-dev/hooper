@@ -5,13 +5,82 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Animated,
-  Dimensions,
-  PanResponder,
-  Pressable,
-  View,
-} from "react-native";
+import { Dimensions, PanResponder, Pressable, View } from "react-native";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from "react-native-reanimated";
+import { scheduleOnUI } from "react-native-worklets";
+
+const FADE_OUT_MS = 180;
+const FADE_IN_MS = 220;
+const SHIFT = 16;
+
+type Direction = 1 | -1;
+
+type CarouselSlideProps = {
+  active: boolean;
+  direction: Direction;
+  width: number;
+  /** Overlap the previous slide instead of sitting beside it. */
+  stacked: boolean;
+  children: ReactNode;
+};
+
+/**
+ * Each slide stays mounted and owns its opacity, so a transition never swaps
+ * content inside a view that is mid-fade (which flashed the old slide).
+ */
+function CarouselSlide({
+  active,
+  direction,
+  width,
+  stacked,
+  children,
+}: CarouselSlideProps) {
+  const opacity = useSharedValue(active ? 1 : 0);
+  const translateY = useSharedValue(0);
+
+  useEffect(() => {
+    scheduleOnUI(() => {
+      "worklet";
+      if (!active) {
+        opacity.value = withTiming(0, { duration: FADE_OUT_MS });
+        translateY.value = withTiming(direction * -SHIFT, {
+          duration: FADE_OUT_MS,
+        });
+        return;
+      }
+      // Wait for the outgoing slide to clear. If this slide was still fading
+      // out (a quick swipe back), bring it straight back from where it is.
+      const hidden = opacity.value === 0;
+      const delay = hidden ? FADE_OUT_MS : 0;
+      if (hidden) translateY.value = direction * SHIFT;
+      opacity.value = withDelay(delay, withTiming(1, { duration: FADE_IN_MS }));
+      translateY.value = withDelay(
+        delay,
+        withTiming(0, { duration: FADE_IN_MS }),
+      );
+    });
+  }, [active, direction, opacity, translateY]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents={active ? "auto" : "none"}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? "auto" : "no-hide-descendants"}
+      style={[{ width, marginLeft: stacked ? -width : 0 }, animatedStyle]}>
+      {children}
+    </Animated.View>
+  );
+}
 
 type CarouselProps<T> = {
   items: T[];
@@ -41,68 +110,34 @@ export function Carousel<T>({
   const screenWidth = Dimensions.get("window").width;
   const width = widthProp ?? screenWidth;
 
-  const [index, setIndex] = useState(0);
+  const [{ index, direction }, setPosition] = useState<{
+    index: number;
+    direction: Direction;
+  }>({ index: 0, direction: 1 });
   const [paused, setPaused] = useState(false);
-  // Heights keyed by slide index — measured via the hidden layer below.
-  const [slideHeights, setSlideHeights] = useState<number[]>(() =>
-    new Array(items.length).fill(0),
-  );
-  const minHeight = Math.max(0, ...slideHeights) || undefined;
-  const opacity = useRef(new Animated.Value(1)).current;
-  const translate = useRef(new Animated.Value(0)).current;
 
-  const goTo = useCallback(
-    (next: number, direction: 1 | -1) => {
-      if (next === index || items.length === 0) return;
-      const target = ((next % items.length) + items.length) % items.length;
-
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translate, {
-          toValue: direction * -16,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]).start(() => {
-        setIndex(target);
-        translate.setValue(direction * 16);
-        Animated.parallel([
-          Animated.timing(opacity, {
-            toValue: 1,
-            duration: 220,
-            useNativeDriver: true,
-          }),
-          Animated.timing(translate, {
-            toValue: 0,
-            duration: 220,
-            useNativeDriver: true,
-          }),
-        ]).start();
-      });
-    },
-    [index, items.length, opacity, translate],
-  );
-
+  const count = items.length;
   const advance = useCallback(
-    (direction: 1 | -1) => {
-      goTo(index + direction, direction);
+    (dir: Direction) => {
+      if (count <= 1) return;
+      setPosition((prev) => ({
+        index: (prev.index + dir + count) % count,
+        direction: dir,
+      }));
     },
-    [goTo, index],
+    [count],
   );
 
   // Auto-advance
   useEffect(() => {
-    if (!autoAdvanceMs || paused || items.length <= 1) return;
+    if (!autoAdvanceMs || paused || count <= 1) return;
     const id = setInterval(() => advance(1), autoAdvanceMs);
     return () => clearInterval(id);
-  }, [autoAdvanceMs, paused, advance, items.length]);
+    // `index` restarts the countdown whenever the slide changes.
+  }, [autoAdvanceMs, paused, advance, count, index]);
 
   // Keep a ref to advance so the PanResponder (created once) always calls the
-  // latest version and never closes over a stale index.
+  // latest version and never closes over a stale item count.
   const advanceRef = useRef(advance);
   useEffect(() => {
     advanceRef.current = advance;
@@ -127,37 +162,23 @@ export function Carousel<T>({
 
   return (
     <View className={className}>
-      {/* Hidden measurement layer — renders all slides simultaneously so
-          minHeight is the true max from the very first paint, keeping the
-          dots row at a stable vertical position as slides change. */}
+      {/* Slides overlap via negative margins rather than absolute positioning,
+          so the row is always as tall as the tallest slide and the dots stay
+          put as slides change. */}
       <View
-        pointerEvents="none"
-        style={{ position: "absolute", width, opacity: 0 }}>
+        {...panResponder.panHandlers}
+        className="flex-row items-start"
+        style={{ width }}>
         {items.map((item, i) => (
-          <View
+          <CarouselSlide
             key={i}
-            onLayout={(e) => {
-              const h = e.nativeEvent.layout.height;
-              setSlideHeights((prev) => {
-                if (prev[i] === h) return prev;
-                const next = [...prev];
-                next[i] = h;
-                return next;
-              });
-            }}>
+            active={i === index}
+            direction={direction}
+            width={width}
+            stacked={i > 0}>
             {renderItem(item, i)}
-          </View>
+          </CarouselSlide>
         ))}
-      </View>
-
-      <View {...panResponder.panHandlers} style={{ width, minHeight }}>
-        <Animated.View
-          style={{
-            opacity,
-            transform: [{ translateY: translate }],
-          }}>
-          {renderItem(items[index], index)}
-        </Animated.View>
       </View>
 
       {showDots && items.length > 1 && (
@@ -166,7 +187,10 @@ export function Carousel<T>({
           {items.map((_, i) => (
             <Pressable
               key={i}
-              onPress={() => goTo(i, i > index ? 1 : -1)}
+              onPress={() => {
+                if (i === index) return;
+                setPosition({ index: i, direction: i > index ? 1 : -1 });
+              }}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={`Go to slide ${i + 1}`}>

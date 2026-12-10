@@ -298,10 +298,12 @@ export default function SecurityVerifyScreen() {
 
   return (
     <StyledSafeAreaView className="bg-surface flex-1" edges={["top", "bottom"]}>
-      <View className="px-6 pt-2">
-        <BackButton label="Security" onPress={() => router.back()} />
-      </View>
-      <View className="px-6 pt-4 pb-2">
+      <View className="px-6 pt-2 pb-2">
+        <BackButton
+          label="Security"
+          onPress={() => router.back()}
+          className="mb-5"
+        />
         <Hero>Security</Hero>
       </View>
       <View className="flex-1 px-6 pt-6">

@@ -1,4 +1,11 @@
+import {
+  clearAuthProfile,
+  readAuthProfile,
+  writeAuthProfile,
+} from "@/src/lib/authCache";
+import { clearQueryCache, queryClient } from "@/src/lib/queryClient";
 import { supabase } from "@/src/lib/supabase";
+import { athleteHomeQuery } from "@/src/queries/training";
 import { signOut as authSignOut } from "@/src/services/auth.service";
 import type { Profile, RoleType } from "@/src/types/database.types";
 import type { Session } from "@supabase/supabase-js";
@@ -18,7 +25,11 @@ type AuthState = {
   pendingVerificationEmail: string | null;
 
   hydrate: () => Promise<void>;
-  signInComplete: (session: Session) => Promise<void>;
+  signInComplete: (
+    session: Session,
+    /** Profile + role the sign-in call already returned, if it did. */
+    known?: { profile: Profile | null; primaryRole: RoleType | null },
+  ) => Promise<void>;
   setVerificationPending: (email: string) => void;
   refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -36,8 +47,11 @@ async function fetchProfileAndRole(
   primaryRole: RoleType | null;
   isVerified: boolean;
   hasRealEmail: boolean;
+  /** A read errored (network, server) — a null profile/role here means
+   * "unknown", not "gone". */
+  readFailed: boolean;
 }> {
-  const { data: profileData } = await supabase
+  const { data: profileData, error: profileError } = await supabase
     .from("profiles")
     .select("*")
     .eq("auth_user_id", userId)
@@ -65,10 +79,11 @@ async function fetchProfileAndRole(
       primaryRole: null,
       isVerified,
       hasRealEmail: true,
+      readFailed: !!profileError,
     };
   }
 
-  const [{ data: roleData }, userResult] = await Promise.all([
+  const [{ data: roleData, error: roleError }, userResult] = await Promise.all([
     supabase
       .from("user_roles")
       .select("role")
@@ -94,11 +109,33 @@ async function fetchProfileAndRole(
     primaryRole: (roleData?.role ?? null) as RoleType | null,
     isVerified,
     hasRealEmail: profileData.has_real_email,
+    readFailed: !!roleError,
   };
 }
 
 // Module-level ref so hydrate() can unsubscribe a stale listener if called again.
 let authSubscription: { unsubscribe: () => void } | null = null;
+
+/** Side effects of landing on a verified, signed-in profile: remember it for
+ * an instant next cold start, and — for athletes — start loading the home
+ * screen's cards now, so they're in flight while the route changes rather
+ * than only once the dashboard mounts. */
+function onAuthenticated(
+  session: Session,
+  profile: Profile | null,
+  primaryRole: RoleType | null,
+): void {
+  if (!profile) return;
+  void writeAuthProfile({ userId: session.user.id, profile, primaryRole });
+  if (primaryRole === "player")
+    void queryClient.prefetchQuery(athleteHomeQuery(profile.id));
+}
+
+/** Forgets everything cached for the signed-out account. */
+function onSignedOut(): void {
+  void clearAuthProfile();
+  void clearQueryCache();
+}
 
 const storeCreator: StateCreator<AuthState> = (set, get) => ({
   status: "loading",
@@ -118,6 +155,7 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
       if (event === "INITIAL_SESSION") return;
 
       if (!newSession) {
+        onSignedOut();
         set({
           status: "unauthenticated",
           session: null,
@@ -144,31 +182,49 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
         profile: null,
         primaryRole: null,
       });
-    } else {
-      try {
-        const { profile, primaryRole, isVerified, hasRealEmail } =
-          await fetchProfileAndRole(session.user.id, true, session);
+      return;
+    }
 
-        const needsVerification = hasRealEmail && !isVerified;
+    // A verified user whose profile we've loaded before opens straight into
+    // the app on the cached copy; the real fetch then runs in the background.
+    const cached = await readAuthProfile(session.user.id);
+    if (cached) {
+      set({
+        session,
+        profile: cached.profile,
+        primaryRole: cached.primaryRole,
+        status: "authenticated",
+        pendingVerificationEmail: null,
+      });
+      onAuthenticated(session, cached.profile, cached.primaryRole);
+      void get().refreshProfile();
+      return;
+    }
 
-        set({
-          session,
-          profile,
-          primaryRole,
-          status: needsVerification ? "needs_verification" : "authenticated",
-          // Keep the verify-email screen usable (it bails when this is null).
-          pendingVerificationEmail: needsVerification
-            ? (session.user.email ?? get().pendingVerificationEmail ?? null)
-            : null,
-        });
-      } catch {
-        set({
-          status: "unauthenticated",
-          session: null,
-          profile: null,
-          primaryRole: null,
-        });
-      }
+    try {
+      const { profile, primaryRole, isVerified, hasRealEmail } =
+        await fetchProfileAndRole(session.user.id, true, session);
+
+      const needsVerification = hasRealEmail && !isVerified;
+
+      set({
+        session,
+        profile,
+        primaryRole,
+        status: needsVerification ? "needs_verification" : "authenticated",
+        // Keep the verify-email screen usable (it bails when this is null).
+        pendingVerificationEmail: needsVerification
+          ? (session.user.email ?? get().pendingVerificationEmail ?? null)
+          : null,
+      });
+      if (!needsVerification) onAuthenticated(session, profile, primaryRole);
+    } catch {
+      set({
+        status: "unauthenticated",
+        session: null,
+        profile: null,
+        primaryRole: null,
+      });
     }
   },
 
@@ -176,12 +232,14 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
   // sign-in or completed OTP). Loads profile/role and skips the getUser()
   // verification check. Unverified accounts never reach here — they route to
   // the verify-email screen via setVerificationPending() instead.
-  signInComplete: async (session: Session) => {
+  signInComplete: async (session, known) => {
     try {
-      const { profile, primaryRole } = await fetchProfileAndRole(
-        session.user.id,
-        false,
-      );
+      // The sign-in edge function returns the profile and role it already
+      // looked up; only fetch them when it didn't (older deployment).
+      const { profile, primaryRole } =
+        known?.profile && known.primaryRole
+          ? known
+          : await fetchProfileAndRole(session.user.id, false);
 
       set({
         session,
@@ -190,6 +248,7 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
         status: "authenticated",
         pendingVerificationEmail: null,
       });
+      onAuthenticated(session, profile, primaryRole);
     } catch {
       set({
         status: "unauthenticated",
@@ -215,20 +274,35 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
       } = await supabase.auth.getSession();
       if (!session) return;
 
-      const { profile, primaryRole, isVerified, hasRealEmail } =
+      const { profile, primaryRole, isVerified, hasRealEmail, readFailed } =
         await fetchProfileAndRole(session.user.id, true, session);
 
       const needsVerification = hasRealEmail && !isVerified;
 
+      // A failed read keeps what's already on screen rather than blanking it.
+      // A clean read that finds no profile or role means it really is gone
+      // (deleted, role removed) — apply that so the cached cold-start copy
+      // doesn't keep the athlete in a dashboard they've lost.
+      const nextProfile = readFailed ? (profile ?? get().profile) : profile;
+      const nextRole = readFailed
+        ? (primaryRole ?? get().primaryRole)
+        : primaryRole;
       set({
         session,
-        profile,
-        primaryRole,
+        profile: nextProfile,
+        primaryRole: nextRole,
         status: needsVerification ? "needs_verification" : "authenticated",
         pendingVerificationEmail: needsVerification
           ? (get().pendingVerificationEmail ?? session.user.email ?? null)
           : null,
       });
+      if (needsVerification || !nextProfile) void clearAuthProfile();
+      else
+        void writeAuthProfile({
+          userId: session.user.id,
+          profile: nextProfile,
+          primaryRole: nextRole,
+        });
     } catch {
       // Network error — leave current status unchanged so the user can retry.
     }
@@ -236,6 +310,7 @@ const storeCreator: StateCreator<AuthState> = (set, get) => ({
 
   signOut: async () => {
     await authSignOut();
+    onSignedOut();
     set({
       status: "unauthenticated",
       session: null,

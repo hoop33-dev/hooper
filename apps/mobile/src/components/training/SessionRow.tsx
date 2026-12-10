@@ -1,14 +1,36 @@
 import { CheckIcon, ChevronIcon } from "@/src/components/dashboard/icons";
-import { Meta, MicroLabel, Title } from "@/src/components/ui";
+import {
+  Meta,
+  MicroLabel,
+  Skeleton,
+  SkeletonText,
+  Title,
+} from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { formatElapsed } from "@/src/lib/formatElapsed";
 import type { AthleteSessionListItem } from "@hooper/api";
 import { Pressable, View } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { ClockIcon, PlayIcon } from "./icons";
 
 type SessionRowProps = {
   session: AthleteSessionListItem;
   onPress: () => void;
+  /** Just finished: a green glow fades from the row and its tick pops in —
+   * the landing after the "week fills up" moment. Plays once, on mount. */
+  celebrate?: boolean;
+};
+
+const GLOW_FADE = {
+  from: { opacity: 1 },
+  to: { opacity: 0 },
+};
+
+const BADGE_POP = {
+  "0%": { transform: [{ scale: 0.5 }] },
+  "60%": { transform: [{ scale: 1.15 }] },
+  "100%": { transform: [{ scale: 1 }] },
 };
 
 function TrailingAffordance({
@@ -34,21 +56,6 @@ function formatDuration(seconds: number | null): string | null {
   if (seconds === null) return null;
   const minutes = Math.round(seconds / 60);
   return `${minutes < 1 ? "<1" : minutes} min`;
-}
-
-/** "started x ago" phrasing for an in-progress session row. */
-function formatElapsed(startedAt: string): string {
-  const minutes = Math.max(
-    1,
-    Math.round((Date.now() - new Date(startedAt).getTime()) / 60_000),
-  );
-  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"}`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days} day${days === 1 ? "" : "s"}`;
-  const weeks = Math.round(days / 7);
-  return `${weeks} week${weeks === 1 ? "" : "s"}`;
 }
 
 function cardStyle(highlighted: boolean, done: boolean) {
@@ -127,7 +134,11 @@ function SessionMeta({
   );
 }
 
-export function SessionRow({ session, onPress }: SessionRowProps) {
+export function SessionRow({
+  session,
+  onPress,
+  celebrate = false,
+}: SessionRowProps) {
   const {
     name,
     blockCount,
@@ -146,7 +157,38 @@ export function SessionRow({ session, onPress }: SessionRowProps) {
       onPress={onPress}
       className="mb-3 flex-row items-center gap-3.5 rounded-2xl border px-4 py-4"
       style={cardStyle(highlighted, done)}>
-      <StatusBadge done={done} highlighted={highlighted} position={position} />
+      {celebrate ? (
+        <Animated.View
+          pointerEvents="none"
+          className="absolute inset-0 rounded-2xl"
+          style={{
+            backgroundColor: "rgba(56,161,105,0.28)",
+            animationName: GLOW_FADE,
+            animationDuration: 1600,
+            animationDelay: 150,
+            animationTimingFunction: "ease-out",
+            animationFillMode: "both",
+          }}
+        />
+      ) : null}
+      <Animated.View
+        style={
+          celebrate
+            ? {
+                animationName: BADGE_POP,
+                animationDuration: 500,
+                animationDelay: 150,
+                animationTimingFunction: "ease-out",
+                animationFillMode: "both",
+              }
+            : undefined
+        }>
+        <StatusBadge
+          done={done}
+          highlighted={highlighted}
+          position={position}
+        />
+      </Animated.View>
 
       <View className="flex-1">
         <Title className={done ? "text-text-secondary" : "text-text-primary"}>
@@ -163,5 +205,21 @@ export function SessionRow({ session, onPress }: SessionRowProps) {
 
       <TrailingAffordance highlighted={highlighted} active={active} />
     </Pressable>
+  );
+}
+
+/** SessionRow's shape while the program's session list loads. */
+export function SessionRowSkeleton() {
+  return (
+    <View
+      className="mb-3 flex-row items-center gap-3.5 rounded-2xl border px-4 py-4"
+      style={cardStyle(false, false)}>
+      <Skeleton width={36} height={36} radius={18} onCard />
+      <View className="flex-1">
+        <SkeletonText variant="title" width="55%" onCard />
+        <SkeletonText variant="meta" width="30%" onCard className="mt-1" />
+      </View>
+      <ChevronIcon size={16} color={colors.textDisabled} />
+    </View>
   );
 }

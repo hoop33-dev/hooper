@@ -336,4 +336,19 @@ describe("setSessionEffortRpe", () => {
 
     expect(updateBuilder.update).toHaveBeenCalledWith({ effort_rpe: 8 });
   });
+
+  it("also writes an edited duration when one is given", async () => {
+    const updateBuilder = makeUpdateSingleBuilder({
+      data: { id: "sc1", effort_rpe: 8, active_duration_seconds: 2700 },
+      error: null,
+    });
+    mockFrom.mockReturnValue(updateBuilder);
+
+    await setSessionEffortRpe("sc1", 8, 2700);
+
+    expect(updateBuilder.update).toHaveBeenCalledWith({
+      effort_rpe: 8,
+      active_duration_seconds: 2700,
+    });
+  });
 });

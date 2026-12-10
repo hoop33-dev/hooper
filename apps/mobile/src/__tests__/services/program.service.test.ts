@@ -1,4 +1,5 @@
 import {
+  getAthleteHome,
   listAssignedPrograms,
   listProgramSessions,
 } from "@/src/services/program.service";
@@ -8,10 +9,19 @@ const mockSupabase = { from: jest.fn(), rpc: jest.fn() };
 const mockFrom = mockSupabase.from;
 const mockRpc = mockSupabase.rpc;
 
+/** Purchased-package program ids package_program_ids() returns. */
+let packageProgramIds: string[] = [];
+
 beforeEach(() => {
-  jest.clearAllMocks();
-  // package_program_ids — no purchased packages unless a test says otherwise
-  mockRpc.mockResolvedValue({ data: [], error: null });
+  jest.resetAllMocks();
+  packageProgramIds = [];
+  // athlete_program_cards isn't deployed (exercises the client-side path)
+  // unless a test says otherwise; no purchased packages by default.
+  mockRpc.mockImplementation(async (fn: string) =>
+    fn === "athlete_program_cards"
+      ? { data: null, error: { code: "PGRST202", message: "not found" } }
+      : { data: packageProgramIds, error: null },
+  );
   initClient(mockSupabase as any);
 });
 
@@ -115,7 +125,7 @@ describe("listAssignedPrograms", () => {
   });
 
   it("includes programs from purchased packages, scoped to the athlete", async () => {
-    mockRpc.mockResolvedValueOnce({ data: ["prog2"], error: null });
+    packageProgramIds = ["prog2"];
     mockFrom
       .mockReturnValueOnce(makeEqBuilder({ data: [], error: null })) // program_athletes
       .mockReturnValueOnce(makeEqBuilder({ data: [], error: null })) // team_memberships
@@ -257,6 +267,44 @@ describe("listAssignedPrograms", () => {
     const result = await listAssignedPrograms("athlete1");
 
     expect(result[0].activeSessionCount).toBe(2);
+  });
+});
+
+describe("listAssignedPrograms via athlete_program_cards", () => {
+  it("returns the RPC's cards without any client-side queries", async () => {
+    const cards = [
+      {
+        program: { id: "prog1", name: "Base" },
+        totalSessions: 3,
+        completedSessions: 1,
+        currentWeek: 1,
+        lastSessionDurationSeconds: 200,
+        nextSessionId: "s2",
+        nextSessionName: "S2",
+        activeSessionCount: 1,
+      },
+    ];
+    mockRpc.mockResolvedValueOnce({ data: cards, error: null });
+
+    const result = await listAssignedPrograms("athlete1");
+
+    expect(mockRpc).toHaveBeenCalledWith("athlete_program_cards", {
+      p_athlete_profile_id: "athlete1",
+    });
+    expect(result).toEqual(cards);
+    expect(mockFrom).not.toHaveBeenCalled();
+  });
+
+  it("throws on an RPC error other than a missing function", async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "42501", message: "permission denied" },
+    });
+
+    await expect(listAssignedPrograms("athlete1")).rejects.toThrow(
+      "permission denied",
+    );
+    expect(mockFrom).not.toHaveBeenCalled();
   });
 });
 
@@ -438,5 +486,111 @@ describe("listProgramSessions", () => {
       active: true,
       activeStartedAt: "2026-08-27T10:00:00Z",
     });
+  });
+});
+
+// ─── getAthleteHome ─────────────────────────────────────────────────────────
+
+describe("getAthleteHome", () => {
+  /** A resume candidate in `programId` with one 1-set exercise. */
+  function candidate(id: string, sessionId: string, programId: string) {
+    return {
+      id,
+      session_id: sessionId,
+      started_at: "2026-12-01T00:00:00Z",
+      sessions: {
+        id: sessionId,
+        name: `Session ${sessionId}`,
+        week_number: 1,
+        position: 0,
+        program_id: programId,
+        programs: { name: programId },
+        blocks: [
+          {
+            block_exercises: [
+              {
+                id: "be1",
+                sets: 1,
+                block_exercise_measurements: [{ position: 0, set_index: 0 }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  it("fetches cards and resume candidates together, resuming only within the card programs", async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ program: { id: "prog1" }, totalSessions: 1 }],
+      error: null,
+    });
+    // Newest attempt is in a program the athlete no longer sees.
+    const limit = jest.fn().mockResolvedValue({
+      data: [candidate("c9", "s9", "prog9"), candidate("c1", "s1", "prog1")],
+      error: null,
+    });
+    const order = jest.fn().mockReturnValue({ limit });
+    const candidatesEq2 = jest.fn().mockReturnValue({ order });
+    const candidatesEq1 = jest.fn().mockReturnValue({ eq: candidatesEq2 });
+    const completedIn = jest.fn().mockResolvedValue({ data: [], error: null });
+    const completedEq2 = jest.fn().mockReturnValue({ in: completedIn });
+    const completedEq1 = jest.fn().mockReturnValue({ eq: completedEq2 });
+    const logsIn = jest.fn().mockResolvedValue({
+      data: [
+        {
+          session_completion_id: "c1",
+          block_exercise_id: "be1",
+          set_index: 0,
+          position: 0,
+        },
+      ],
+      error: null,
+    });
+    const logsEq = jest.fn().mockReturnValue({ in: logsIn });
+    mockFrom
+      .mockReturnValueOnce({
+        select: jest.fn().mockReturnValue({ eq: candidatesEq1 }),
+      }) // resume candidates (unscoped)
+      .mockReturnValueOnce({
+        select: jest.fn().mockReturnValue({ eq: completedEq1 }),
+      }) // stale-attempt check
+      .mockReturnValueOnce({
+        select: jest.fn().mockReturnValue({ eq: logsEq }),
+      }); // completed logs
+
+    const home = await getAthleteHome("athlete1");
+
+    expect(home.cards.map((c) => c.program.id)).toEqual(["prog1"]);
+    expect(home.resume).toMatchObject({
+      completionId: "c1",
+      sessionId: "s1",
+      programId: "prog1",
+      doneSets: 1,
+      totalSets: 1,
+    });
+    // Only the visible program's attempt is checked.
+    expect(completedIn).toHaveBeenCalledWith("session_id", ["s1"]);
+  });
+
+  it("still returns the cards when the resume lookup fails", async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ program: { id: "prog1" } }],
+      error: null,
+    });
+    const limit = jest
+      .fn()
+      .mockResolvedValue({ data: null, error: { message: "boom" } });
+    const order = jest.fn().mockReturnValue({ limit });
+    const eq2 = jest.fn().mockReturnValue({ order });
+    const eq1 = jest.fn().mockReturnValue({ eq: eq2 });
+    mockFrom.mockReturnValueOnce({
+      select: jest.fn().mockReturnValue({ eq: eq1 }),
+    });
+
+    const home = await getAthleteHome("athlete1");
+
+    expect(home.cards).toHaveLength(1);
+    expect(home.resume).toBeNull();
   });
 });

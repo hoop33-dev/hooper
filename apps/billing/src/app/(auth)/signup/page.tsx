@@ -1,6 +1,7 @@
-import { AuthWrap, Hed } from "@/src/components/auth/AuthWrap";
+import { AuthBack, AuthWrap, Hed } from "@/src/components/auth/AuthWrap";
 import { CheckoutLayout } from "@/src/components/auth/PackageCard";
 import { PackageUnavailable } from "@/src/components/auth/PackageUnavailable";
+import { withPackage } from "@/src/lib/routes";
 import { loadPackage, type SearchParams } from "../loadPackage";
 import { SignUpForm } from "./SignUpForm";
 
@@ -17,6 +18,7 @@ export default async function SignUpPage({
   return (
     <AuthWrap wide={!!pkg}>
       <CheckoutLayout pkg={pkg} forWho="You">
+        <AuthBack href={withPackage("/start", slug)} />
         <Hed
           sub={
             pkg

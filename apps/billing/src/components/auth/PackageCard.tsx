@@ -1,5 +1,7 @@
+import { frostCard } from "@/src/components/auth/AuthWrap";
 import { CalendarIcon, UsersIcon } from "@/src/components/icons";
 import { Avatar, Money } from "@/src/components/ui/primitives";
+import { cn } from "@/src/lib/cn";
 import {
   billingLine,
   formatMoney,
@@ -90,7 +92,7 @@ export function PackageCard({
   forWho: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+    <div className={cn(frostCard(), "overflow-hidden")}>
       <div className="border-b border-white/10 p-[18px] md:p-[22px]">
         <div className="mb-2 text-[10.5px] font-semibold tracking-[0.12em] text-white/40 uppercase">
           Package

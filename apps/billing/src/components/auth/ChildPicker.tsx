@@ -1,6 +1,6 @@
 "use client";
 
-import { Radio } from "@/src/components/auth/AuthWrap";
+import { frostCard, Radio } from "@/src/components/auth/AuthWrap";
 import { PlusIcon } from "@/src/components/icons";
 import { Avatar } from "@/src/components/ui/primitives";
 import type { ForChoice } from "@/src/lib/checkoutFor";
@@ -87,10 +87,9 @@ function PickerRow({
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        "flex w-full items-center gap-3 rounded-xl border p-3.5 text-left transition-colors",
-        on
-          ? "border-orange/25 bg-orange/10"
-          : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07]",
+        frostCard(on),
+        "flex w-full items-center gap-3 p-3.5 text-left transition-colors",
+        !on && "hover:bg-[rgba(26,23,24,0.7)]",
       )}>
       <Radio on={on} />
       {children}

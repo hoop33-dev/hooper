@@ -1,3 +1,4 @@
+import { frostCard } from "@/src/components/auth/AuthWrap";
 import { ArrowIcon } from "@/src/components/icons";
 import { cn } from "@/src/lib/cn";
 import { AppLink } from "@hooper/shared/next";
@@ -24,10 +25,9 @@ export function ChoiceCard({
     <AppLink
       href={href}
       className={cn(
-        "flex items-center gap-4 rounded-xl border p-5 transition-colors",
-        primary
-          ? "border-orange/25 bg-orange/10 hover:bg-orange/15"
-          : "border-white/10 bg-white/[0.04] hover:bg-white/[0.07]",
+        frostCard(primary),
+        "flex items-center gap-4 p-5 transition-colors",
+        primary ? "hover:bg-orange/30" : "hover:bg-[rgba(26,23,24,0.7)]",
       )}>
       <div
         className={cn(

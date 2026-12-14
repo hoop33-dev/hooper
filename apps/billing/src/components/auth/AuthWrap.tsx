@@ -4,20 +4,35 @@ import { cn } from "@/src/lib/cn";
 import { AppLink } from "@hooper/shared/next";
 import type { ReactNode } from "react";
 
-/** Dark full-page frame for every auth/checkout screen: logo header, then a
- * centred column (430px, or 980px when a package summary sits beside it). */
+/** Card surface over the video backdrop: a frosted dark wash so text stays
+ * readable whatever frame is behind it. */
+export function frostCard(on?: boolean) {
+  return cn(
+    "rounded-xl border backdrop-blur-[14px]",
+    on
+      ? "border-orange/25 bg-orange/[0.22]"
+      : "border-white/10 bg-[rgba(26,23,24,0.55)]",
+  );
+}
+
+/** Full-page frame for every auth/checkout screen: logo header, then a
+ * centred column (430px, or 980px when a package summary sits beside it).
+ * The video backdrop behind it comes from the (auth) layout. `hero` is the
+ * Start splash layout: content at the bottom on mobile, on the left on web. */
 export function AuthWrap({
   children,
   wide,
   back,
+  hero,
 }: {
   children: ReactNode;
   wide?: boolean;
   /** Seller label for the "Back to …" link (e.g. their site). */
   back?: { label: string; href: string } | null;
+  hero?: boolean;
 }) {
   return (
-    <div className="bg-dk-bg flex min-h-screen flex-col font-sans">
+    <div className="relative flex min-h-dvh flex-col font-sans">
       <header className="flex shrink-0 items-center gap-2.5 px-5 pt-5 md:px-8 md:pt-[26px]">
         <LogoMark size={30} />
         <span className="font-title tracking-title text-[19px] font-black text-white uppercase">
@@ -33,8 +48,22 @@ export function AuthWrap({
           </a>
         )}
       </header>
-      <main className="flex flex-1 items-start justify-center px-5 pt-6 pb-10 md:px-8 md:pt-10 md:pb-14">
-        <div className={cn("w-full", wide ? "max-w-[980px]" : "max-w-[430px]")}>
+      <main
+        className={cn(
+          "flex flex-1 justify-center px-5 pt-6 pb-10 md:pt-10 md:pb-14",
+          hero
+            ? "items-end md:items-center md:justify-start md:px-[88px]"
+            : "items-start md:px-8",
+        )}>
+        <div
+          className={cn(
+            "w-full",
+            wide
+              ? "max-w-[980px]"
+              : hero
+                ? "max-w-[430px] md:max-w-[470px]"
+                : "max-w-[430px]",
+          )}>
           {children}
         </div>
       </main>
@@ -51,17 +80,26 @@ export function DarkCard({
   on?: boolean;
   className?: string;
 }) {
+  return <div className={cn(frostCard(on), className)}>{children}</div>;
+}
+
+/** Back to the Start screen, for when someone picked the wrong option. The
+ * app's back-button style: 16px medium, 65% white, 22px chevron, 44px tap
+ * area. */
+export function AuthBack({
+  href,
+  label = "Back",
+}: {
+  href: string;
+  label?: string;
+}) {
   return (
-    <div
-      className={cn(
-        "rounded-xl border",
-        on
-          ? "border-orange/25 bg-orange/10"
-          : "border-white/10 bg-white/[0.04]",
-        className,
-      )}>
-      {children}
-    </div>
+    <AppLink
+      href={href}
+      className="-mt-2.5 mb-2.5 -ml-1.5 flex min-h-11 w-fit items-center gap-1 pr-2.5 text-base font-medium text-white/65 transition-colors hover:text-white">
+      <ChevronIcon size={22} dir="left" />
+      {label}
+    </AppLink>
   );
 }
 

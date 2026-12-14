@@ -228,7 +228,13 @@ export default function LoginPage() {
       </p>
       <LoginForm />
       <p className="text-neutral-dark/40 mt-6 text-center text-[13px]">
-        New to Hooper? Download the app to get started.
+        Not a coach? Head to the{" "}
+        <a
+          href="https://billing.hoop33.co.nz"
+          className="text-neutral-dark/70 hover:text-neutral-dark font-semibold underline underline-offset-2">
+          billing portal
+        </a>
+        .
       </p>
     </div>
   );

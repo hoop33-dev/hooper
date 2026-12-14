@@ -45,24 +45,13 @@ function BrandHeadline() {
   );
 }
 
-function BrandFooter() {
-  return (
-    <div>
-      <div className="mb-6 h-px bg-white/10" />
-      <p className="text-xs leading-relaxed text-white/30">
-        Registration and password management is done through the Hooper mobile
-        app.
-      </p>
-    </div>
-  );
-}
-
 export function AuthBrandPanel() {
   return (
     <aside className="bg-neutral-dark flex w-[440px] shrink-0 flex-col justify-between p-12">
       <BrandLogo />
       <BrandHeadline />
-      <BrandFooter />
+      {/* Spacer keeps the headline vertically centred via justify-between. */}
+      <div aria-hidden />
     </aside>
   );
 }

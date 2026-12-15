@@ -1,13 +1,11 @@
 function HooperMark() {
   return (
-    <div className="bg-primary-orange flex size-11 shrink-0 items-center justify-center rounded-xl p-[3px]">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/logo.png"
-        alt="Hoop33"
-        className="h-full w-full rounded-[9px] object-contain"
-      />
-    </div>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/logo.png"
+      alt="Hoop33"
+      className="size-11 shrink-0 object-contain"
+    />
   );
 }
 

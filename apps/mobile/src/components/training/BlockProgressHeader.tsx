@@ -1,4 +1,5 @@
 import { colors } from "@/src/constants/theme";
+import type { ReactNode } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -6,7 +7,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { Caption } from "@/src/components/ui";
-import { PauseIcon, PlayIcon } from "./icons";
+import { PauseIcon } from "./icons";
 
 type BlockProgressHeaderProps = {
   blockCount: number;
@@ -14,20 +15,21 @@ type BlockProgressHeaderProps = {
    * the UI thread, so they move with the swipe rather than after it. */
   scrollX: SharedValue<number>;
   doneFlags: boolean[];
-  paused: boolean;
   pausing: boolean;
   onTogglePause: () => void;
   onExit: () => void;
+  /** The session timer's button, shown before Pause. */
+  timer?: ReactNode;
 };
 
 export function BlockProgressHeader({
   blockCount,
   scrollX,
   doneFlags,
-  paused,
   pausing,
   onTogglePause,
   onExit,
+  timer,
 }: BlockProgressHeaderProps) {
   const { width: pageWidth } = useWindowDimensions();
   return (
@@ -44,22 +46,21 @@ export function BlockProgressHeader({
         ))}
       </View>
       <View className="flex-row items-center gap-2">
+        {timer}
+        {/* Stays "Pause" while paused: the pause screen covers it, and
+         * flipping it to an orange Resume just flashes as the screen opens. */}
         <Pressable
           onPress={onTogglePause}
           disabled={pausing}
+          accessibilityRole="button"
+          accessibilityLabel="Pause workout"
           className="flex-row items-center gap-1.5 rounded-full border px-3 py-1.5"
           style={{
-            backgroundColor: paused ? colors.brandOrange : colors.surface2,
-            borderColor: paused ? colors.brandOrange : colors.borderSubtle,
+            backgroundColor: colors.surface2,
+            borderColor: colors.borderSubtle,
           }}>
-          {paused ? (
-            <PlayIcon size={10} color="#fff" />
-          ) : (
-            <PauseIcon size={10} color={colors.textSecondary} />
-          )}
-          <Caption className={paused ? "text-white" : ""}>
-            {paused ? "Resume" : "Pause"}
-          </Caption>
+          <PauseIcon size={10} color={colors.textSecondary} />
+          <Caption>Pause</Caption>
         </Pressable>
         <Pressable
           onPress={onExit}

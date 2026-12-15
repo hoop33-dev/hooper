@@ -22,10 +22,14 @@ import {
   IconTile,
   Lead,
   MenuRow,
+  MenuRowSkeleton,
   Meta,
   MicroLabel,
   ScreenTitle,
   SectionLabel,
+  Skeleton,
+  SkeletonGroup,
+  SkeletonText,
   Title,
 } from "@/src/components/ui";
 import { roleConfig } from "@/src/constants/roles";
@@ -33,6 +37,49 @@ import { colors } from "@/src/constants/theme";
 import { useDashboardUser } from "@/src/hooks/useDashboardUser";
 import { useGuardianControls } from "@/src/hooks/useGuardianControls";
 import { useAuthStore } from "@/src/stores/auth.store";
+
+/** The profile tab before the user is known: identity card, plan card and
+ * the first menu section, in place. */
+function SettingsSkeleton() {
+  return (
+    <SkeletonGroup>
+      <View className="bg-surface-2 border-border-subtle mx-5 mb-5 items-center overflow-hidden rounded-[18px] border p-5">
+        <Skeleton width={84} height={84} radius={42} onCard />
+        <SkeletonText
+          variant="title"
+          width={150}
+          onCard
+          className="mt-3.5 mb-0.5"
+        />
+        <SkeletonText variant="meta" width={90} onCard />
+      </View>
+      <View className="bg-surface-2 border-border-subtle mx-5 mb-2 flex-row items-center gap-3.5 rounded-2xl border px-4 py-3.5">
+        <Skeleton width={40} height={40} radius={10} onCard />
+        <View className="min-w-0 flex-1">
+          <SkeletonText
+            variant="microLabel"
+            width={80}
+            onCard
+            className="mb-0.5"
+          />
+          <SkeletonText variant="lead" width="45%" onCard />
+          <SkeletonText
+            variant="caption"
+            width="35%"
+            onCard
+            className="mt-px"
+          />
+        </View>
+      </View>
+      <SectionLabel title="Account" />
+      <View className="gap-2 px-5">
+        {[0, 1, 2].map((i) => (
+          <MenuRowSkeleton key={i} />
+        ))}
+      </View>
+    </SkeletonGroup>
+  );
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -191,10 +238,7 @@ export default function SettingsScreen() {
             </Caption>
           </>
         ) : (
-          <ActivityIndicator
-            color={colors.textTertiary}
-            style={{ marginTop: 40 }}
-          />
+          <SettingsSkeleton />
         )}
       </ScrollView>
       <GuardianLockPopup

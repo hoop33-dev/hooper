@@ -10,8 +10,9 @@ import {
   type CycleTotal,
 } from "@/src/lib/household";
 import { accessLine, statusTag } from "@/src/lib/purchases";
+import type { Child } from "@/src/services/children.service";
 import type { MyProfile } from "@/src/services/profile.service";
-import type { MyChild, MyPackagePurchase } from "@hooper/db";
+import type { MyPackagePurchase } from "@hooper/db";
 import { AppLink } from "@hooper/shared/next";
 
 const TONES = ["orange", "navy", "slate", "blue"] as const;
@@ -26,7 +27,7 @@ export function RosterCard({
   purchasesError,
 }: {
   self: { profile: MyProfile; purchases: MyPackagePurchase[] } | null;
-  childList: MyChild[];
+  childList: Child[];
   purchasesByChild: Map<string, MyPackagePurchase[]>;
   /** Set when the purchases lookup failed; packages and totals are unknown. */
   purchasesError: string | null;
@@ -64,6 +65,7 @@ export function RosterCard({
               self.profile.firstName,
               self.profile.lastName,
             )}
+            avatarUrl={self.profile.avatarUrl}
             tone="navy"
             isSelf
             unavailable={false}
@@ -79,6 +81,7 @@ export function RosterCard({
             }
             username={c.username}
             avatarInitials={initials(c.first_name, c.last_name)}
+            avatarUrl={c.avatar_url}
             tone={TONES[i % TONES.length]}
             unavailable={purchasesError !== null}
             purchases={(purchasesByChild.get(c.profile_id) ?? []).filter((p) =>
@@ -139,6 +142,7 @@ function RosterRow({
   name,
   username,
   avatarInitials,
+  avatarUrl,
   tone,
   isSelf = false,
   unavailable,
@@ -148,6 +152,7 @@ function RosterRow({
   name: string;
   username: string | null;
   avatarInitials: string;
+  avatarUrl: string | null;
   tone: (typeof TONES)[number];
   isSelf?: boolean;
   /** The purchases lookup failed, so `purchases` is empty but not "none". */
@@ -169,7 +174,12 @@ function RosterRow({
       {/* The whole row — header and package list — is one link. */}
       <AppLink href={href} className="hover:bg-bp-bg/60 block">
         <div className="flex items-center gap-[13px] px-4 pt-3.5 pb-1.5 md:px-5">
-          <Avatar initials={avatarInitials} size={38} tone={tone} />
+          <Avatar
+            initials={avatarInitials}
+            imageUrl={avatarUrl}
+            size={38}
+            tone={tone}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="text-bp-text1 truncate text-sm font-bold">

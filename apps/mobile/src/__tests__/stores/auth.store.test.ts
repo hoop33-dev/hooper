@@ -1,6 +1,7 @@
 import { supabase } from "@/src/lib/supabase";
 import { signOut as authSignOut } from "@/src/services/auth.service";
 import { useAuthStore } from "@/src/stores/auth.store";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 jest.mock("@/src/lib/supabase", () => ({
   supabase: {
@@ -68,8 +69,11 @@ const initialStoreState = {
   pendingVerificationEmail: null,
 };
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  // The cached auth profile lives in (mocked) AsyncStorage — start each test
+  // without one unless it seeds it.
+  await AsyncStorage.clear();
   useAuthStore.setState(initialStoreState);
 });
 

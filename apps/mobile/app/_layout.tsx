@@ -1,5 +1,6 @@
 import "../global.css";
 
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -8,6 +9,11 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/src/components/common/ErrorBoundary";
+import {
+  persistOptions,
+  queryClient,
+  subscribeAppFocus,
+} from "@/src/lib/queryClient";
 import { useAuthStore } from "@/src/stores/auth.store";
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -49,6 +55,9 @@ export default function RootLayout() {
   useEffect(() => {
     hydrate();
   }, []);
+
+  // Stale queries refresh when the app returns to the foreground.
+  useEffect(() => subscribeAppFocus(), []);
 
   useEffect(() => {
     if (fontsLoaded || fontError) {
@@ -108,27 +117,29 @@ export default function RootLayout() {
     }
   }, [status, segments, primaryRole, session]);
 
-  if (!fontsLoaded && !fontError) {
-    return null;
-  }
+  const ready = (fontsLoaded || fontError) && status !== "loading";
 
-  if (status === "loading") {
-    return null;
-  }
-
+  // The query provider mounts straight away (not behind `ready`) so the
+  // persisted cache is restoring from disk while fonts and auth load.
   return (
     <ErrorBoundary>
-      <KeyboardProvider>
-        <SafeAreaProvider style={{ backgroundColor: "#1A1718" }}>
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              animation: "fade",
-              contentStyle: { backgroundColor: "#1A1718" },
-            }}
-          />
-        </SafeAreaProvider>
-      </KeyboardProvider>
+      <PersistQueryClientProvider
+        client={queryClient}
+        persistOptions={persistOptions}>
+        {ready ? (
+          <KeyboardProvider>
+            <SafeAreaProvider style={{ backgroundColor: "#1A1718" }}>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: "fade",
+                  contentStyle: { backgroundColor: "#1A1718" },
+                }}
+              />
+            </SafeAreaProvider>
+          </KeyboardProvider>
+        ) : null}
+      </PersistQueryClientProvider>
     </ErrorBoundary>
   );
 }

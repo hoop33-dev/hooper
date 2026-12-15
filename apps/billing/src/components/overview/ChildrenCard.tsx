@@ -2,7 +2,8 @@ import { ChevronIcon } from "@/src/components/icons";
 import { Avatar, Card, Label, Tag } from "@/src/components/ui/primitives";
 import { fullName, initials } from "@/src/lib/format";
 import { isLive } from "@/src/lib/household";
-import type { MyChild, MyPackagePurchase } from "@hooper/db";
+import type { Child } from "@/src/services/children.service";
+import type { MyPackagePurchase } from "@hooper/db";
 import { AppLink } from "@hooper/shared/next";
 
 const TONES = ["orange", "navy", "slate", "blue"] as const;
@@ -13,7 +14,7 @@ export function ChildrenCard({
   childList,
   purchases,
 }: {
-  childList: MyChild[];
+  childList: Child[];
   purchases: MyPackagePurchase[];
 }) {
   return (
@@ -33,6 +34,7 @@ export function ChildrenCard({
                 className="hover:bg-bp-bg/60 -mx-2 flex items-center gap-2.5 rounded-lg px-2 py-1.5">
                 <Avatar
                   initials={initials(c.first_name, c.last_name)}
+                  imageUrl={c.avatar_url}
                   size={30}
                   tone={TONES[i % TONES.length]}
                 />

@@ -242,7 +242,7 @@ function EditorOverlay({
                   size="md"
                   className="flex-1 px-2"
                   onPress={onApplyForward}>
-                  Apply later
+                  Apply below
                 </Button>
                 <Button
                   variant="primary"

@@ -1,14 +1,30 @@
+import { PencilIcon } from "@/src/components/training/icons";
+import {
+  useOpenValueEditor,
+  ValueEditorHost,
+} from "@/src/components/training/ValueEditorHost";
+import { WeekProgressMoment } from "@/src/components/training/WeekProgressMoment";
 import {
   Button,
   Caption,
   H2,
   Meta,
   RowTitle,
+  Skeleton,
+  SkeletonButton,
+  SkeletonGroup,
+  SkeletonText,
   Slider,
 } from "@/src/components/ui";
 import { colors } from "@/src/constants/theme";
+import { queryClient } from "@/src/lib/queryClient";
+import {
+  athleteHomeQuery,
+  loadWeekMoment,
+  sessionDetailQuery,
+  type WeekMomentData,
+} from "@/src/queries/training";
 import { getLogsForCompletion } from "@/src/services/measurementLog.service";
-import { getSessionDetail } from "@/src/services/program.service";
 import {
   completeSession,
   getLastEffortRpe,
@@ -18,7 +34,7 @@ import { useAuthStore } from "@/src/stores/auth.store";
 import type { SessionCompletionRow } from "@hooper/db";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 const MINUTE_SECONDS = 60;
@@ -64,28 +80,79 @@ function SuccessBadge() {
   );
 }
 
+/** Longest duration the athlete can enter: a day. */
+const MAX_EDIT_MINUTES = 24 * 60;
+
+/** The duration tile: the time, with "Edit" under it opening the shared
+ * bottom value editor (in minutes) — for when the athlete forgot to pause,
+ * or to finish until later. A blank, zero or malformed entry keeps the
+ * current time. */
+function DurationStat({
+  seconds,
+  onChange,
+}: {
+  seconds: number;
+  onChange: (seconds: number) => void;
+}) {
+  const openEditor = useOpenValueEditor();
+  function edit() {
+    const initialMinutes = Math.max(1, Math.round(seconds / MINUTE_SECONDS));
+    openEditor({
+      unitType: "Duration (minutes)",
+      initialValue: initialMinutes,
+      showApplyForward: false,
+      onCommit: (minutes) => {
+        if (minutes == null || minutes < 1) return;
+        const clamped = Math.min(MAX_EDIT_MINUTES, Math.round(minutes));
+        // Confirming the shown value unchanged keeps the exact timed
+        // duration rather than rounding it to whole minutes.
+        if (clamped === initialMinutes) return;
+        onChange(clamped * MINUTE_SECONDS);
+      },
+      onApplyForward: () => {},
+    });
+  }
+  return (
+    <Pressable
+      onPress={edit}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={`Duration ${formatDuration(seconds)}. Edit`}
+      className="border-border-subtle flex-1 items-center py-4"
+      style={{ borderRightWidth: 1 }}>
+      <H2 className="text-center">{formatDuration(seconds)}</H2>
+      <View className="mt-0.5 flex-row items-center gap-1">
+        <PencilIcon size={12} color={colors.brandLightOrange} />
+        <Caption style={{ color: colors.brandLightOrange }}>Edit</Caption>
+      </View>
+    </Pressable>
+  );
+}
+
 function StatsRow({
   durationSeconds,
+  onDurationChange,
   sets,
   exercises,
 }: {
   durationSeconds: number;
+  onDurationChange: (seconds: number) => void;
   /** Null while the (non-blocking) summary load is pending or failed. */
   sets: number | null;
   exercises: number | null;
 }) {
   const stats: [string, string][] = [
-    ["Duration", formatDuration(durationSeconds)],
     ["Sets", sets == null ? "—" : String(sets)],
     ["Exercises", exercises == null ? "—" : String(exercises)],
   ];
   return (
     <View className="bg-surface-2 mb-5 w-full flex-row overflow-hidden rounded-2xl">
+      <DurationStat seconds={durationSeconds} onChange={onDurationChange} />
       {stats.map(([label, value], i) => (
         <View
           key={label}
           className="border-border-subtle flex-1 items-center py-4"
-          style={{ borderRightWidth: i < 2 ? 1 : 0 }}>
+          style={{ borderRightWidth: i < 1 ? 1 : 0 }}>
           <H2 className="text-center">{value}</H2>
           <Caption className="mt-0.5">{label}</Caption>
         </View>
@@ -114,6 +181,57 @@ function RpeCard({
   );
 }
 
+/** While the attempt is being finalised: the static celebration renders for
+ * real straight away; the session name, stats, effort card and Done button
+ * are skeletons in their exact places. */
+function CompleteSkeleton() {
+  return (
+    <SkeletonGroup className="bg-surface flex-1 px-6">
+      <View className="flex-1 items-center justify-center">
+        <SuccessBadge />
+        <H2 className="mb-1">Session done.</H2>
+        <SkeletonText variant="caption" width={140} className="mb-7" />
+        <View className="bg-surface-2 mb-5 w-full flex-row overflow-hidden rounded-2xl">
+          {[0, 1, 2].map((i) => (
+            <View
+              key={i}
+              className="border-border-subtle flex-1 items-center py-4"
+              style={{ borderRightWidth: i < 2 ? 1 : 0 }}>
+              <SkeletonText variant="h2" width={44} onCard />
+              <SkeletonText
+                variant="caption"
+                width={52}
+                onCard
+                className="mt-0.5"
+              />
+            </View>
+          ))}
+        </View>
+        <View className="bg-surface-2 border-border-subtle w-full rounded-2xl border px-4.5 py-4">
+          <SkeletonText
+            variant="rowTitle"
+            width="45%"
+            onCard
+            className="mb-0.5"
+          />
+          <SkeletonText variant="meta" width="65%" onCard className="mb-3" />
+          <View style={{ height: 34 }} />
+          <View className="justify-center" style={{ height: 32 }}>
+            <Skeleton height={4} radius={2} onCard />
+          </View>
+          <View className="mt-2 flex-row items-center justify-between">
+            <SkeletonText variant="caption" width={10} onCard />
+            <SkeletonText variant="caption" width={16} onCard />
+          </View>
+        </View>
+      </View>
+      <View className="pb-9">
+        <SkeletonButton />
+      </View>
+    </SkeletonGroup>
+  );
+}
+
 type SessionStats = { sets: number; exercises: number };
 
 async function loadSummaryStats(
@@ -122,7 +240,8 @@ async function loadSummaryStats(
   athleteProfileId: string | undefined,
 ) {
   const [session, logs, lastRpe] = await Promise.all([
-    getSessionDetail(sessionId),
+    // Still cached from the player.
+    queryClient.fetchQuery(sessionDetailQuery(sessionId)),
     getLogsForCompletion(sessionCompletionId),
     athleteProfileId ? getLastEffortRpe(athleteProfileId) : null,
   ]);
@@ -173,6 +292,11 @@ function useCompletionSummary(
         }
         return;
       }
+      // The sets just logged are now everyone's "last values".
+      if (athleteProfileId)
+        queryClient.removeQueries({
+          queryKey: ["sessionPrefill", athleteProfileId],
+        });
       if (cancelled) return;
       setCompletion(finalized);
 
@@ -212,15 +336,73 @@ function useCompletionSummary(
   };
 }
 
+/** After Done: the "week fills up" moment, then back to the session's
+ * program list — popping to it when it's already in the stack (started
+ * from there), or swapping it in (resumed from the home screen), using the
+ * stack's own transition either way. The moment is prepared as soon as the
+ * attempt is completed, so Done can show it straight away; if it couldn't
+ * be prepared, Done goes straight on. */
+function useFinishFlow(
+  completed: boolean,
+  sessionId: string | undefined,
+  athleteProfileId: string | undefined,
+) {
+  const router = useRouter();
+  const [prepared, setPrepared] = useState<{
+    programId: string;
+    data: WeekMomentData | null;
+  } | null>(null);
+  const [showing, setShowing] = useState(false);
+
+  useEffect(() => {
+    if (!completed || !sessionId || !athleteProfileId) return;
+    let cancelled = false;
+    async function prepare() {
+      try {
+        const result = await loadWeekMoment(sessionId!, athleteProfileId!);
+        if (!cancelled) setPrepared(result);
+      } catch (e) {
+        console.warn("Couldn't prepare the week moment", e);
+      }
+    }
+    prepare();
+    return () => {
+      cancelled = true;
+    };
+  }, [completed, sessionId, athleteProfileId]);
+
+  function leave() {
+    if (athleteProfileId)
+      void queryClient.invalidateQueries({
+        queryKey: athleteHomeQuery(athleteProfileId).queryKey,
+      });
+    if (!prepared) {
+      router.replace("/(app)/player");
+      return;
+    }
+    router.dismissTo({
+      pathname: "/(app)/training/program",
+      params: { programId: prepared.programId, completed: sessionId },
+    });
+  }
+
+  return {
+    moment: showing ? (prepared?.data ?? null) : null,
+    /** Shows the moment if there is one, otherwise leaves straight away. */
+    finish: () => (prepared?.data ? setShowing(true) : leave()),
+    leave,
+  };
+}
+
 export default function SessionCompleteScreen() {
   const { sessionCompletionId, sessionId } = useLocalSearchParams<{
     sessionCompletionId: string;
     sessionId: string;
   }>();
-  const router = useRouter();
   const profile = useAuthStore((s) => s.profile);
   const { completion, sessionName, stats, lastRpe, finalizeError, retry } =
     useCompletionSummary(sessionCompletionId, sessionId, profile?.id);
+  const flow = useFinishFlow(!!completion, sessionId, profile?.id);
   // Starts null, then seeded from the athlete's last logged RPE (see
   // lastRpe/userTouchedRpeRef below) so a returning athlete can press Done
   // without dragging the slider when nothing's changed — RPE feeds coach
@@ -228,6 +410,8 @@ export default function SessionCompleteScreen() {
   // never a fabricated mid-range guess.
   const [rpe, setRpe] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  // The athlete's corrected duration; null keeps the timed one.
+  const [editedSeconds, setEditedSeconds] = useState<number | null>(null);
   // Guards against the cosmetic lastRpe fetch overwriting a value the
   // athlete has already dragged the slider to themselves.
   const userTouchedRpeRef = useRef(false);
@@ -245,8 +429,8 @@ export default function SessionCompleteScreen() {
     if (!completion || submitting || rpe === null) return;
     setSubmitting(true);
     try {
-      await setSessionEffortRpe(completion.id, rpe);
-      router.replace("/(app)/player");
+      await setSessionEffortRpe(completion.id, rpe, editedSeconds ?? undefined);
+      flow.finish();
     } finally {
       setSubmitting(false);
     }
@@ -265,36 +449,38 @@ export default function SessionCompleteScreen() {
     );
   }
 
-  if (!completion) {
-    return (
-      <View className="bg-surface flex-1 items-center justify-center">
-        <ActivityIndicator color={colors.textTertiary} />
-      </View>
-    );
-  }
+  if (!completion) return <CompleteSkeleton />;
+
+  if (flow.moment)
+    return <WeekProgressMoment data={flow.moment} onFinish={flow.leave} />;
 
   return (
-    <View className="bg-surface flex-1 px-6">
-      <View className="flex-1 items-center justify-center">
-        <SuccessBadge />
-        <H2 className="mb-1">Session done.</H2>
-        <Caption className="mb-7">{sessionName || " "}</Caption>
-        <StatsRow
-          durationSeconds={completion.active_duration_seconds ?? 0}
-          sets={stats?.sets ?? null}
-          exercises={stats?.exercises ?? null}
-        />
-        <RpeCard rpe={rpe} onChange={handleRpeChange} />
+    <ValueEditorHost>
+      <View className="bg-surface flex-1 px-6">
+        <View className="flex-1 items-center justify-center">
+          <SuccessBadge />
+          <H2 className="mb-1">Session done.</H2>
+          <Caption className="mb-7">{sessionName || " "}</Caption>
+          <StatsRow
+            durationSeconds={
+              editedSeconds ?? completion.active_duration_seconds ?? 0
+            }
+            onDurationChange={setEditedSeconds}
+            sets={stats?.sets ?? null}
+            exercises={stats?.exercises ?? null}
+          />
+          <RpeCard rpe={rpe} onChange={handleRpeChange} />
+        </View>
+        <View className="pb-9">
+          <Button
+            variant="primary"
+            size="lg"
+            disabled={submitting || rpe === null}
+            onPress={handleDone}>
+            {submitting ? <ActivityIndicator color="#fff" /> : "Done"}
+          </Button>
+        </View>
       </View>
-      <View className="pb-9">
-        <Button
-          variant="primary"
-          size="lg"
-          disabled={submitting || rpe === null}
-          onPress={handleDone}>
-          {submitting ? <ActivityIndicator color="#fff" /> : "Done"}
-        </Button>
-      </View>
-    </View>
+    </ValueEditorHost>
   );
 }

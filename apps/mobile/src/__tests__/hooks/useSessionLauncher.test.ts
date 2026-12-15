@@ -1,4 +1,5 @@
 import { useSessionLauncher } from "@/src/hooks/useSessionLauncher";
+import { takeHandedOffCompletion } from "@/src/queries/training";
 import type { ProgramRow } from "@hooper/db";
 import { act, renderHook } from "@testing-library/react-native";
 
@@ -23,7 +24,7 @@ const programWithForm = { id: "p1", form_id: "f1" } as ProgramRow;
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetInProgress.mockResolvedValue(null);
-  mockStartOrResume.mockResolvedValue(undefined);
+  mockStartOrResume.mockResolvedValue({ id: "c1", session_id: "s1" });
   mockRestart.mockResolvedValue(undefined);
 });
 
@@ -82,5 +83,8 @@ describe("useSessionLauncher", () => {
     expect(mockPush).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: "/(app)/training/play" }),
     );
+    // The player picks up the attempt just started instead of re-fetching it.
+    expect(takeHandedOffCompletion("s1")).toMatchObject({ id: "c1" });
+    expect(takeHandedOffCompletion("s1")).toBeNull();
   });
 });

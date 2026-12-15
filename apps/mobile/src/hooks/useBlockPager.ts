@@ -1,3 +1,4 @@
+import { perfMark, perfStart } from "@/src/lib/perfTrace";
 import { useEffect, useRef, useState } from "react";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import Animated, {
@@ -13,6 +14,42 @@ import Animated, {
 // visible swipe path: the tab bar's indicator and active label track
 // `scrollX` on the UI thread and move with the finger regardless.
 const SETTLE_QUIET_MS = 150;
+
+/** The page an x offset rests on, clamped to the pager's pages. */
+function pageAt(x: number, pageWidth: number, blockCount: number): number {
+  return Math.max(0, Math.min(blockCount - 1, Math.round(x / pageWidth)));
+}
+
+/** Below this release speed (px/ms, either sign) a short drag snaps back. */
+const FLICK_SPEED = 0.2;
+/** A drag shorter than this (px) never changes page. */
+const MIN_FLICK_DISTANCE = 8;
+
+/** Where a paging release will come to rest, at the moment the finger
+ * lifts. iOS reports it (`targetContentOffset`); elsewhere it's the paging
+ * rule: past halfway lands on the nearest page, a shorter flick steps one
+ * page in the drag's direction, anything slower snaps back. Only a guess —
+ * the settle after the scroll stops has the final say. */
+function predictLanding(
+  e: NativeScrollEvent,
+  dragStartX: number,
+  pageWidth: number,
+  blockCount: number,
+): number {
+  if (e.targetContentOffset) {
+    return pageAt(e.targetContentOffset.x, pageWidth, blockCount);
+  }
+  const x = e.contentOffset.x;
+  const dx = x - dragStartX;
+  const startPage = pageAt(dragStartX, pageWidth, blockCount);
+  if (Math.abs(dx) >= pageWidth / 2) return pageAt(x, pageWidth, blockCount);
+  const speed = Math.abs(e.velocity?.x ?? 0);
+  if (Math.abs(dx) < MIN_FLICK_DISTANCE || speed < FLICK_SPEED) {
+    return startPage;
+  }
+  const step = dx > 0 ? 1 : -1;
+  return Math.max(0, Math.min(blockCount - 1, startPage + step));
+}
 
 type UseBlockPagerArgs = {
   blockCount: number;
@@ -97,10 +134,14 @@ export function useBlockPager({
     clearSettleTimer();
     settleTimer.current = setTimeout(() => {
       settleTimer.current = null;
-      const raw = Math.round(settleOffsetX.current / pageWidth);
-      const index = Math.max(0, Math.min(blockCount - 1, raw));
+      const index = pageAt(settleOffsetX.current, pageWidth, blockCount);
+      perfMark(`pager: settled on page ${index}`);
+      // Compare with what was last reported, not this render's blockIdx: the
+      // finger-lift guess may have reported a different page since the timer
+      // was armed, and a wrong guess must still be corrected.
+      const reported = lastReportedIdx.current;
       lastReportedIdx.current = index;
-      if (index !== blockIdx) onBlockIdxChange(index);
+      if (index !== reported) onBlockIdxChange(index);
     }, SETTLE_QUIET_MS);
   }
 
@@ -119,12 +160,24 @@ export function useBlockPager({
     scrollX.value = e.contentOffset.x;
   });
 
-  function onScrollBeginDrag() {
+  const dragStartX = useRef(0);
+  function onScrollBeginDrag(e: NativeSyntheticEvent<NativeScrollEvent>) {
     isUserDrag.current = true;
+    dragStartX.current = e.nativeEvent.contentOffset.x;
     clearSettleTimer();
   }
 
+  // Report the landing page as the finger lifts, not after the scroll stops
+  // (the footer lagged the swipe); the settle after corrects a wrong guess.
   function onScrollEndDrag(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    perfStart("pager: finger lifted");
+    if (isUserDrag.current) {
+      const start = dragStartX.current;
+      const index = predictLanding(e.nativeEvent, start, pageWidth, blockCount);
+      perfMark(`pager: predicted page ${index}`);
+      lastReportedIdx.current = index;
+      if (index !== blockIdx) onBlockIdxChange(index);
+    }
     armSettle(e.nativeEvent.contentOffset.x);
   }
 
@@ -136,6 +189,7 @@ export function useBlockPager({
   }
 
   function onMomentumScrollEnd(e: NativeSyntheticEvent<NativeScrollEvent>) {
+    perfMark("pager: momentum ended");
     armSettle(e.nativeEvent.contentOffset.x);
   }
 

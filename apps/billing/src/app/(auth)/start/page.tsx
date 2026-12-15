@@ -17,7 +17,7 @@ export default async function StartPage({
   const slug = loaded.kind === "ok" ? loaded.slug : null;
 
   return (
-    <AuthWrap wide={!!pkg}>
+    <AuthWrap wide={!!pkg} hero={!pkg}>
       <CheckoutLayout pkg={pkg} forWho="You">
         <div className="max-w-[470px]">
           <Hed

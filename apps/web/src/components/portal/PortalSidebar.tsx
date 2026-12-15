@@ -143,22 +143,22 @@ const NAV_ITEMS: NavItem[] = [
 
 function SidebarHeader() {
   return (
-    <div className="flex items-center gap-2.5 border-b border-white/[0.06] px-5 py-4">
-      <div className="bg-portal-orange flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg p-0.5">
-        <Image
-          src="/logo.png"
-          alt="Hooper"
-          width={24}
-          height={24}
-          className="rounded-md object-contain"
-        />
-      </div>
-      <div className="flex items-baseline gap-2">
-        <span className="font-title text-[17px] font-black tracking-[0.12em] text-white">
+    // py-[14px] + the 32px logo keeps this 60px tall, in line with the page
+    // header's bottom border.
+    <div className="flex items-center gap-2.5 border-b border-white/[0.06] px-5 py-[14px]">
+      <Image
+        src="/logo.png"
+        alt="Hooper"
+        width={32}
+        height={32}
+        className="h-8 w-8 flex-shrink-0 object-contain"
+      />
+      <div className="flex flex-col gap-[3px]">
+        <span className="font-title text-[17px] leading-none font-black tracking-[0.12em] text-white">
           HOOPER
         </span>
-        <span className="text-[10px] font-bold tracking-[0.1em] text-white/30 uppercase">
-          Portal
+        <span className="text-[10px] leading-none font-bold tracking-[0.14em] text-white/40 uppercase">
+          Coach Portal
         </span>
       </div>
     </div>

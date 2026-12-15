@@ -9,7 +9,13 @@ import {
   type ViewStyle,
 } from "react-native";
 
-export type ButtonVariant = "primary" | "secondary" | "navy" | "ghost" | "icon";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "navy"
+  | "ghost"
+  | "muted"
+  | "icon";
 export type ButtonSize = "sm" | "md" | "lg";
 
 type ButtonProps = Omit<PressableProps, "children" | "style"> & {
@@ -46,6 +52,10 @@ function variantClasses(variant: ButtonVariant, disabled: boolean) {
       return "bg-brand-navy";
     case "ghost":
       return "bg-orange-tint-10";
+    // Grey, recessive — the unchosen side of a choice (e.g. a yes/no
+    // question's other answer), so the selected one stands out.
+    case "muted":
+      return "bg-surface-3";
     case "icon":
       return "bg-surface-2 border border-border-subtle";
   }
@@ -62,6 +72,8 @@ function variantTextColor(variant: ButtonVariant, disabled: boolean): string {
       return colors.textInverse;
     case "ghost":
       return colors.brandOrange;
+    case "muted":
+      return colors.textSecondary;
   }
 }
 

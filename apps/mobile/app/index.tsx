@@ -1,5 +1,5 @@
-import { useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackHandler, StyleSheet, View } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
@@ -42,15 +42,19 @@ export default function WelcomeScreen() {
     setScreen(next);
   }
 
-  // Android back on sign in returns to the splash rather than leaving.
-  useEffect(() => {
-    if (screen !== "signin") return;
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      go("splash");
-      return true;
-    });
-    return () => sub.remove();
-  }, [screen]);
+  // Android back on sign in returns to the splash rather than leaving. Only
+  // while this route is focused: with Forgot password pushed on top, back must
+  // pop that route, not swap this hidden screen to the splash.
+  useFocusEffect(
+    useCallback(() => {
+      if (screen !== "signin") return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        go("splash");
+        return true;
+      });
+      return () => sub.remove();
+    }, [screen]),
+  );
 
   return (
     <View className="bg-surface flex-1">

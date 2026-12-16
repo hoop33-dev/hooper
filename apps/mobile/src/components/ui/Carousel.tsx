@@ -96,6 +96,8 @@ type CarouselProps<T> = {
   className?: string;
   /** Tailwind classes applied to the dot indicator row. */
   dotsClassName?: string;
+  /** Line the dots up under the slide's left edge instead of centring them. */
+  dotsAlign?: "center" | "start";
 };
 
 export function Carousel<T>({
@@ -106,6 +108,7 @@ export function Carousel<T>({
   width: widthProp,
   className = "",
   dotsClassName = "",
+  dotsAlign = "center",
 }: CarouselProps<T>) {
   const screenWidth = Dimensions.get("window").width;
   const width = widthProp ?? screenWidth;
@@ -183,7 +186,7 @@ export function Carousel<T>({
 
       {showDots && items.length > 1 && (
         <View
-          className={`mt-7 flex-row items-center justify-center gap-1.5 ${dotsClassName}`}>
+          className={`mt-7 flex-row items-center gap-1.5 ${dotsAlign === "start" ? "justify-start" : "justify-center"} ${dotsClassName}`}>
           {items.map((_, i) => (
             <Pressable
               key={i}

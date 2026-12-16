@@ -16,6 +16,9 @@ type InputProps = Omit<TextInputProps, "style"> & {
   hasError?: boolean;
   className?: string;
   inputClassName?: string;
+  /** "sheet" sits on a surface-2 sheet: the lighter surface-3 box, with no
+   * border until focused (the sign-in sheet). */
+  tone?: "default" | "sheet";
 };
 
 export const Input = forwardRef<RNTextInput, InputProps>(function Input(
@@ -26,6 +29,7 @@ export const Input = forwardRef<RNTextInput, InputProps>(function Input(
     hasError = false,
     className = "",
     inputClassName = "",
+    tone = "default",
     onFocus,
     onBlur,
     ...rest
@@ -39,7 +43,10 @@ export const Input = forwardRef<RNTextInput, InputProps>(function Input(
       ? "border-danger"
       : focused
         ? "border-brand-orange"
-        : "border-border-subtle";
+        : tone === "sheet"
+          ? "border-transparent"
+          : "border-border-subtle";
+  const bgClass = tone === "sheet" ? "bg-surface-3" : "bg-surface-2";
 
   return (
     <View className={`gap-1.5 ${className}`}>
@@ -52,7 +59,7 @@ export const Input = forwardRef<RNTextInput, InputProps>(function Input(
         ref={ref}
         placeholderTextColor={colors.textDisabled}
         underlineColorAndroid="transparent"
-        className={`bg-surface-2 rounded-lg border ${borderClass} ${inputClassName}`}
+        className={`${bgClass} rounded-lg border ${borderClass} ${inputClassName}`}
         style={{
           fontFamily: BODY_FONT,
           fontSize: 15,

@@ -2,7 +2,7 @@ import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { useVideoPlayer, VideoView } from "expo-video";
 import { useEffect } from "react";
-import { Platform, StyleSheet, View } from "react-native";
+import { AppState, Platform, StyleSheet, View } from "react-native";
 import Animated, {
   Easing,
   useAnimatedProps,
@@ -70,6 +70,17 @@ export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
     const t = setTimeout(() => player.pause(), duration);
     return () => clearTimeout(t);
   }, [dimmed, reducedMotion, player, progress]);
+
+  // expo-video pauses every player when the app backgrounds (app switch,
+  // lock, a full notification shade) and never resumes it, so play again on
+  // return while the splash is showing.
+  useEffect(() => {
+    if (dimmed || reducedMotion) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") player.play();
+    });
+    return () => sub.remove();
+  }, [dimmed, reducedMotion, player]);
 
   const blurProps = useAnimatedProps(() => ({
     intensity: progress.value * BLUR_INTENSITY,

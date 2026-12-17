@@ -2,6 +2,7 @@ export {
   Body,
   BodySm,
   Caption,
+  Display,
   H1,
   H2,
   H3,
@@ -17,6 +18,7 @@ export {
   Stat,
   TabLabel,
   Title,
+  Wordmark,
 } from "./Typography";
 
 export { BODY_FONT, HEADING_FONT } from "./Typography";

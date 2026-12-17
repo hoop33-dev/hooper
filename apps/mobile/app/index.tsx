@@ -1,106 +1,79 @@
-import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
-import { styled } from "nativewind";
-import { useEffect } from "react";
-import { ImageBackground, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BackHandler, StyleSheet, View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 
-import { Body, Button, Carousel, H2, Label, Logo } from "@/src/components/ui";
-import { shadows } from "@/src/constants/theme";
+import { AuthVideoBackdrop } from "@/src/components/auth/AuthVideoBackdrop";
+import { SignInSheet } from "@/src/components/auth/SignInSheet";
+import { SplashContent } from "@/src/components/auth/SplashContent";
+import { useSignInForm } from "@/src/hooks/useSignInForm";
 import { warmSignIn } from "@/src/services/auth.service";
 
-const StyledImageBackground = styled(ImageBackground);
-const StyledSafeAreaView = styled(SafeAreaView);
+type Screen = "splash" | "signin";
 
-const HERO_IMAGE_URI =
-  "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=900&q=80";
+/** Screen change, same timing as Session Complete: the old screen fades out,
+ * a short gap, then the new one fades in. */
+const SCREEN_OUT = FadeOut.duration(150);
+const SCREEN_IN = FadeIn.duration(220).delay(125);
 
-type Slide = {
-  id: string;
-  label: string;
-  headline: string;
-  body: string;
-};
-
-const SLIDES: Slide[] = [
-  {
-    id: "train-smart",
-    label: "Train smart",
-    headline: "Your court.\nYour rules.",
-    body: "Structured programs built by your coach, delivered straight to your pocket.",
-  },
-  {
-    id: "coach-connect",
-    label: "Coach connect",
-    headline: "Your team.\nYour programs.",
-    body: "Coaches build programs, assign exercises, and track results.",
-  },
-  {
-    id: "track-progress",
-    label: "Track progress",
-    headline: "Numbers\ndon't lie.",
-    body: "Sets, reps, and sessions are logged and visualised so you can see the gains.",
-  },
-];
-
-export default function SplashScreen() {
-  const router = useRouter();
+/**
+ * The splash and sign in, as one screen over one video so it never restarts
+ * between them. Sign in blurs, darkens and pauses the video; Back (or Android
+ * back) clears it and plays it again. `?signin=1` opens straight on sign in
+ * (the old /login route redirects here).
+ */
+export default function WelcomeScreen() {
+  const { signin } = useLocalSearchParams<{ signin?: string }>();
+  const [screen, setScreen] = useState<Screen>(signin ? "signin" : "splash");
+  // Held here, not in the sheet: components stay out of the data layer.
+  const signInForm = useSignInForm();
+  // No fade on the first screen shown, only on changes.
+  const changed = useRef(false);
 
   // Boot the sign-in function now so the Sign in tap doesn't wait on it.
   useEffect(() => {
     warmSignIn();
   }, []);
 
+  function go(next: Screen) {
+    changed.current = true;
+    void KeyboardController.dismiss();
+    setScreen(next);
+  }
+
+  // Android back on sign in returns to the splash rather than leaving. Only
+  // while this route is focused: with Forgot password pushed on top, back must
+  // pop that route, not swap this hidden screen to the splash.
+  useFocusEffect(
+    useCallback(() => {
+      if (screen !== "signin") return;
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+        go("splash");
+        return true;
+      });
+      return () => sub.remove();
+    }, [screen]),
+  );
+
   return (
-    <StyledImageBackground
-      source={{ uri: HERO_IMAGE_URI }}
-      resizeMode="cover"
-      className="bg-surface flex-1">
-      <LinearGradient
-        colors={[
-          "rgba(26,23,24,0.55)",
-          "rgba(26,23,24,0.30)",
-          "rgba(26,23,24,0.70)",
-          "rgba(26,23,24,0.97)",
-        ]}
-        locations={[0, 0.35, 0.65, 1]}
-        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }}
-      />
-
-      <StyledSafeAreaView className="flex-1" edges={["top", "bottom"]}>
-        <View className="items-center pt-2 pb-2">
-          <Logo height={85} />
-        </View>
-
-        <View className="flex-1 items-center justify-center px-6">
-          <Carousel
-            items={SLIDES}
-            autoAdvanceMs={6000}
-            renderItem={(slide) => (
-              <View className="items-center">
-                <Label className="text-brand-orange mb-2.5">
-                  {slide.label}
-                </Label>
-
-                <H2 className="mb-3.5 text-center">{slide.headline}</H2>
-
-                <Body className="max-w-[280px] text-center">{slide.body}</Body>
-              </View>
-            )}
-          />
-        </View>
-
-        <View className="gap-3 px-6 pb-6">
-          <Button
-            variant="primary"
-            size="lg"
-            className="w-full"
-            style={shadows.orangeGlow}
-            onPress={() => router.push("/(auth)/login")}>
-            Sign in
-          </Button>
-        </View>
-      </StyledSafeAreaView>
-    </StyledImageBackground>
+    <View className="bg-surface flex-1">
+      <AuthVideoBackdrop dimmed={screen === "signin"} />
+      <Animated.View
+        key={screen}
+        entering={changed.current ? SCREEN_IN : undefined}
+        exiting={SCREEN_OUT}
+        // Fade the screen as one flattened picture. Otherwise Android fades
+        // each view on its own, and a half-transparent button shows its own
+        // glow (an elevation shadow) through it as a dark box.
+        needsOffscreenAlphaCompositing
+        style={StyleSheet.absoluteFill}>
+        {screen === "splash" ? (
+          <SplashContent onSignIn={() => go("signin")} />
+        ) : (
+          <SignInSheet form={signInForm} onBack={() => go("splash")} />
+        )}
+      </Animated.View>
+    </View>
   );
 }

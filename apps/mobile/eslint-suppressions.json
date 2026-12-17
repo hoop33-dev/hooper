@@ -12,11 +12,6 @@
       "count": 1
     }
   },
-  "app/(auth)/login.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "app/(auth)/reset-password.tsx": {
     "max-lines-per-function": {
       "count": 1

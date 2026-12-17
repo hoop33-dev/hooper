@@ -122,6 +122,22 @@ const SCALE = {
     lineHeight: 20 * 1.15,
     letterSpacing: 20 * 0.02,
   },
+  /** Splash / sign-in headline over the video — 54px black */
+  display: {
+    fontFamily: HEADING.black,
+    fontSize: 54,
+    // Any tighter and Android clips the last line's descenders (the g in
+    // "programs").
+    lineHeight: 54 * 1.05,
+    letterSpacing: 54 * -0.02,
+  },
+  /** "HOOPER" beside the logo — 18px extrabold, wide tracking */
+  wordmark: {
+    fontFamily: HEADING.extrabold,
+    fontSize: 18,
+    lineHeight: 18 * 1.1,
+    letterSpacing: 18 * 0.14,
+  },
   /** Stat — 48px black */
   stat: {
     fontFamily: HEADING.black,
@@ -245,6 +261,8 @@ export const H2 = createType("h2", "text-text-primary");
 export const H3 = createType("h3", "text-text-primary");
 export const H4 = createType("h4", "text-text-primary");
 export const Hero = createType("hero", "text-text-primary");
+export const Display = createType("display", "text-text-primary");
+export const Wordmark = createType("wordmark", "text-text-primary");
 export const ScreenTitle = createType("screenTitle", "text-text-primary");
 export const Title = createType("title", "text-text-primary");
 

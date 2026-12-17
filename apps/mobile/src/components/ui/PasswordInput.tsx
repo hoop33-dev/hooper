@@ -17,6 +17,7 @@ type PasswordInputProps = Omit<TextInputProps, "style" | "secureTextEntry"> & {
   error?: string;
   hasError?: boolean;
   showStrength?: boolean;
+  tone?: "default" | "sheet";
 };
 
 function EyeIcon({ visible }: { visible: boolean }) {

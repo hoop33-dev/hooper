@@ -376,13 +376,22 @@ function useFinishFlow(
       void queryClient.invalidateQueries({
         queryKey: athleteHomeQuery(athleteProfileId).queryKey,
       });
-    if (!prepared) {
+    // Without the prepared moment (still loading, or it failed), the
+    // session detail the player cached still names the program — so the
+    // athlete lands on the same list, with the same fade.
+    const programId =
+      prepared?.programId ??
+      (sessionId
+        ? queryClient.getQueryData(sessionDetailQuery(sessionId).queryKey)
+            ?.program_id
+        : undefined);
+    if (!programId) {
       router.replace("/(app)/player");
       return;
     }
     router.dismissTo({
       pathname: "/(app)/training/program",
-      params: { programId: prepared.programId, completed: sessionId },
+      params: { programId, completed: sessionId },
     });
   }
 

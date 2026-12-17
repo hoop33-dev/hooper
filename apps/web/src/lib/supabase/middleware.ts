@@ -59,8 +59,12 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname === LOGIN_PATH;
+  // API routes check auth themselves and answer with a status the calling
+  // code handles (e.g. the PDF export's 403) — a redirect to the login page
+  // would hand that code an HTML page instead.
+  const isApiRoute = pathname.startsWith("/api/");
 
-  if (!user && !isAuthRoute) {
+  if (!user && !isAuthRoute && !isApiRoute) {
     const url = request.nextUrl.clone();
     url.pathname = LOGIN_PATH;
     return NextResponse.redirect(url);

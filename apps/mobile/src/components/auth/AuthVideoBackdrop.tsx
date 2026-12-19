@@ -12,7 +12,15 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 
+import {
+  CSS_EASE_OUT,
+  D_DARK_MS,
+  D_VIDEO_FOCUS_MS,
+  LAUNCH_BG,
+  SETTLE_EASE,
+} from "@/src/constants/launch";
 import { colors } from "@/src/constants/theme";
+import { useLaunchStore } from "@/src/stores/launch.store";
 
 const AnimatedBlurView = Animated.createAnimatedComponent(BlurView);
 
@@ -28,6 +36,9 @@ const BLUR_INTENSITY = 40;
  * work alone. */
 const CAN_BLUR = Platform.OS === "ios";
 const DIM = CAN_BLUR ? 0.7 : 0.88;
+/** How blurred the video starts on a cold launch, before it comes into
+ * focus (the design's 24px). */
+const LAUNCH_BLUR_INTENSITY = 60;
 
 /** Shaped for the splash: light at the top behind the logo, solid by the
  * time it reaches the message and the Sign in button. */
@@ -43,10 +54,45 @@ const GRADIENT = {
 } as const;
 
 /**
+ * Cold launch: the video starts dark and heavily blurred under the launch
+ * screen, and when the launch reveals, the dark lifts as it comes into focus
+ * (Launch Animation D). Read once: a later mount (after signing out) starts
+ * clear.
+ */
+function useLaunchFocus(reducedMotion: boolean) {
+  const phase = useLaunchStore((s) => s.phase);
+  const markVideoReady = useLaunchStore((s) => s.markVideoReady);
+  const start = useLaunchStore.getState().phase === "done" ? 0 : 1;
+  const launching = useSharedValue(start);
+  const launchBlur = useSharedValue(start);
+
+  useEffect(() => {
+    if (phase === "cover") return;
+    const instant = reducedMotion || phase === "done";
+    launching.value = withTiming(0, {
+      duration: instant ? 0 : D_DARK_MS,
+      easing: CSS_EASE_OUT,
+    });
+    launchBlur.value = withTiming(0, {
+      duration: instant ? 0 : D_VIDEO_FOCUS_MS,
+      easing: SETTLE_EASE,
+    });
+  }, [phase, reducedMotion, launching, launchBlur]);
+
+  const launchDarkStyle = useAnimatedStyle(() => ({
+    opacity: launching.value,
+  }));
+  return { launchBlur, launchDarkStyle, markVideoReady };
+}
+
+/**
  * The looping, muted hero video behind the splash and sign in. On sign in
  * (`dimmed`) it blurs and darkens, then pauses once the fade ends; back on the
  * splash it clears and plays again. Under reduced motion it holds its first
  * frame and changes without fading.
+ *
+ * On a cold launch it starts under the launch screen's dark and blurred
+ * (useLaunchFocus).
  */
 export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
   const reducedMotion = useReducedMotion();
@@ -56,6 +102,9 @@ export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
   });
 
   const progress = useSharedValue(dimmed ? 1 : 0);
+
+  const { launchBlur, launchDarkStyle, markVideoReady } =
+    useLaunchFocus(reducedMotion);
 
   useEffect(() => {
     const duration = reducedMotion ? 0 : FADE_MS;
@@ -83,7 +132,10 @@ export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
   }, [dimmed, reducedMotion, player]);
 
   const blurProps = useAnimatedProps(() => ({
-    intensity: progress.value * BLUR_INTENSITY,
+    intensity: Math.max(
+      progress.value * BLUR_INTENSITY,
+      launchBlur.value * LAUNCH_BLUR_INTENSITY,
+    ),
   }));
   const dimStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
 
@@ -94,6 +146,7 @@ export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
         contentFit="cover"
         nativeControls={false}
         allowsPictureInPicture={false}
+        onFirstFrameRender={markVideoReady}
         // Scaled up a touch on iOS so the blur's soft edges fall off-screen.
         style={[
           StyleSheet.absoluteFill,
@@ -117,6 +170,14 @@ export function AuthVideoBackdrop({ dimmed }: { dimmed: boolean }) {
           StyleSheet.absoluteFill,
           { backgroundColor: `rgba(26,23,24,${DIM})` },
           dimStyle,
+        ]}
+      />
+      {/* The launch screen's dark, matching it exactly, until it lifts. */}
+      <Animated.View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: LAUNCH_BG },
+          launchDarkStyle,
         ]}
       />
     </View>

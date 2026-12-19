@@ -1,8 +1,16 @@
+import { useRef } from "react";
 import { Platform, useWindowDimensions, View } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Body, Button, Carousel, Display, Label } from "@/src/components/ui";
+import { D_REST_STAGGER_MS } from "@/src/constants/launch";
 import { shadows } from "@/src/constants/theme";
+import {
+  useLaunchEntrance,
+  useLaunchLogo,
+} from "@/src/hooks/useLaunchEntrance";
+import { useLaunchStore } from "@/src/stores/launch.store";
 
 import { HooperWordmark, NoAccountNote } from "./AuthShared";
 
@@ -77,10 +85,27 @@ function Headline({ text }: { text: string }) {
 }
 
 /** The splash over the playing video: the wordmark up top, then the
- * rotating messages, left-aligned, above one Sign in button. */
+ * rotating messages, left-aligned, above one Sign in button. On a cold
+ * launch the launch badge flies into the logo and the rest comes in under
+ * it (Launch Animation D). */
 export function SplashContent({ onSignIn }: { onSignIn: () => void }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+
+  const logoRef = useRef<View>(null);
+  const setLogoRect = useLaunchStore((s) => s.setLogoRect);
+  const logoStyle = useLaunchLogo();
+  const wordmarkStyle = useLaunchEntrance(D_REST_STAGGER_MS[0]);
+  const messageStyle = useLaunchEntrance(D_REST_STAGGER_MS[1]);
+  const signInStyle = useLaunchEntrance(D_REST_STAGGER_MS[2]);
+
+  // Tell the launch where the logo sits, for the badge to fly to.
+  function measureLogo() {
+    if (useLaunchStore.getState().phase !== "cover") return;
+    logoRef.current?.measureInWindow((x, y, w, h) => {
+      if (w > 0 && h > 0) setLogoRect({ x, y, width: w, height: h });
+    });
+  }
 
   return (
     <View
@@ -90,12 +115,17 @@ export function SplashContent({ onSignIn }: { onSignIn: () => void }) {
         paddingBottom: Math.max(insets.bottom, 16) + 4,
       }}>
       <View className="items-center pt-2.5">
-        <HooperWordmark />
+        <HooperWordmark
+          logoRef={logoRef}
+          onLogoLayout={measureLogo}
+          logoStyle={logoStyle}
+          wordmarkStyle={wordmarkStyle}
+        />
       </View>
 
       <View className="flex-1" />
 
-      <View className="mb-6 px-6">
+      <Animated.View className="mb-6 px-6" style={messageStyle}>
         <Carousel
           items={SLIDES}
           width={width - SIDE_PADDING * 2}
@@ -111,9 +141,14 @@ export function SplashContent({ onSignIn }: { onSignIn: () => void }) {
             </View>
           )}
         />
-      </View>
+      </Animated.View>
 
-      <View className="px-6">
+      <Animated.View
+        className="px-6"
+        style={signInStyle}
+        // Fade it as one picture, or Android shows the button's glow (an
+        // elevation shadow) through it as a dark box.
+        needsOffscreenAlphaCompositing>
         <Button
           variant="primary"
           size="lg"
@@ -123,7 +158,7 @@ export function SplashContent({ onSignIn }: { onSignIn: () => void }) {
           Sign in
         </Button>
         <NoAccountNote />
-      </View>
+      </Animated.View>
     </View>
   );
 }

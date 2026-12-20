@@ -8,11 +8,14 @@ import {
   buyerStatus,
   type BuyerStatus,
 } from "@/src/lib/packages";
+import type { Page } from "@/src/lib/pagination";
 import type { PackageBuyerRow } from "@hooper/db";
 import { switchLabel } from "@hooper/shared";
 import { AppLink } from "@hooper/shared/next";
+import { useEffect, useRef } from "react";
 import { AthleteAvatar, athleteName } from "../athletes/AthleteAvatar";
-import { matchesSearch } from "../ui/ListToolbar";
+import { PaginationFooter } from "../ui/Pagination";
+import { PagedListBody, usePagedList } from "../ui/usePagedList";
 import { usePackageDetailContext } from "./PackageDetailShell";
 
 const STATUS: Record<BuyerStatus, { label: string; className: string }> = {
@@ -77,6 +80,7 @@ function BuyersTable({
             <td className="py-3.5 pr-6">
               <AppLink
                 href={`/athletes/${b.profile_id}`}
+                prefetchOnIntent
                 className="flex items-center gap-3 after:absolute after:inset-0 after:z-0">
                 <AthleteAvatar profile={b} size={36} />
                 <div className="min-w-0">
@@ -121,17 +125,44 @@ function BuyersTable({
   );
 }
 
-/** Everyone who has bought the package — active first, then ended. */
-export function PackageBuyersTab({ buyers }: { buyers: PackageBuyerRow[] }) {
-  const { state, buyerSearch: search } = usePackageDetailContext();
-  const filtered = buyers.filter((b) =>
-    matchesSearch(search, athleteName(b), b.username),
-  );
+/** Everyone who has bought the package — active first, then ended — a page
+ * at a time. The search box lives on the header's tab row (shell state), so
+ * its text is fed into the URL-driven search here. */
+export function PackageBuyersTab({
+  page,
+  q,
+}: {
+  page: Page<PackageBuyerRow>;
+  q: string;
+}) {
+  const { state, buyerSearch, setBuyerSearch } = usePackageDetailContext();
+  const list = usePagedList({ page: page.page, q });
+  const { setSearch } = list;
+
+  // A URL search (reload, back/forward) fills the header box once on arrival;
+  // after that the box drives the URL.
+  const synced = useRef(false);
+  useEffect(() => {
+    if (!synced.current) {
+      synced.current = true;
+      if (q && q !== buyerSearch) {
+        setBuyerSearch(q);
+        return;
+      }
+    }
+    setSearch(buyerSearch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buyerSearch]);
+
+  const noBuyersAtAll = page.total === 0 && !q;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {buyers.length === 0 ? (
+      <PagedListBody
+        listRef={list.listRef}
+        busy={list.isPending}
+        className="px-7 py-2">
+        {noBuyersAtAll ? (
           <div className="flex flex-col items-center gap-1 py-16 text-center">
             <p className="text-portal-text1 font-semibold">No buyers yet</p>
             <p className="text-portal-text3 text-sm">
@@ -140,12 +171,24 @@ export function PackageBuyersTab({ buyers }: { buyers: PackageBuyerRow[] }) {
           </div>
         ) : (
           <BuyersTable
-            buyers={filtered}
+            buyers={page.rows}
             recurring={state.local.billing_type === "recurring"}
-            search={search}
+            search={q}
           />
         )}
-      </div>
+      </PagedListBody>
+      {!noBuyersAtAll && (
+        <PaginationFooter
+          page={page.page}
+          total={page.total}
+          pageSize={page.pageSize}
+          noun="buyers"
+          q={q}
+          busy={list.isPending}
+          onPage={list.setPage}
+          onIntent={list.prefetchPage}
+        />
+      )}
     </div>
   );
 }

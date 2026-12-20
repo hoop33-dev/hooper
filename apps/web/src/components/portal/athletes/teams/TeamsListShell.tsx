@@ -1,18 +1,22 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
 import { uploadTeamAvatar } from "@/src/services/teamAvatar.client";
 import type { TeamRow, TeamSummary } from "@hooper/db";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ListToolbar, matchesSearch } from "../../ui/ListToolbar";
+import { ListToolbar } from "../../ui/ListToolbar";
 import { PortalButton } from "../../ui/PortalButton";
+import { PagedListArea, usePagedList } from "../../ui/usePagedList";
 import { TeamCreateModal, type TeamCreateFormData } from "./TeamCreateModal";
 import { TeamsTable } from "./TeamsTable";
 
 type ActionResult<T = undefined> = { ok: boolean; error?: string; data?: T };
 
 interface TeamsListShellProps {
-  teams: TeamSummary[];
+  page: Page<TeamSummary>;
+  /** The committed search the page was fetched with. */
+  q: string;
   createAction: (data: {
     name: string;
     description?: string;
@@ -56,16 +60,14 @@ function EmptyState({
 }
 
 export function TeamsListShell({
-  teams,
+  page,
+  q,
   createAction,
   updateAvatarAction,
 }: TeamsListShellProps) {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const filtered = teams.filter((t) =>
-    matchesSearch(search, t.name, t.description),
-  );
+  const list = usePagedList({ page: page.page, q });
 
   async function createTeamWithAvatar(
     data: TeamCreateFormData,
@@ -109,22 +111,23 @@ export function TeamsListShell({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search teams…"
         onCreate={() => setCreateOpen(true)}
+        busy={list.isPending}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {filtered.length === 0 ? (
+      <PagedListArea list={list} page={page} noun="teams" q={q}>
+        {page.rows.length === 0 ? (
           <EmptyState
-            hasSearch={teams.length > 0}
+            hasSearch={!!q}
             onCreateClick={() => setCreateOpen(true)}
           />
         ) : (
-          <TeamsTable teams={filtered} />
+          <TeamsTable teams={page.rows} />
         )}
-      </div>
+      </PagedListArea>
 
       {createOpen && (
         <TeamCreateModal

@@ -43,6 +43,7 @@ import {
   useBlockExerciseDnd,
   type SessionPositionUpdate,
 } from "./dnd/useBlockExerciseDnd";
+import { invalidateLibrary } from "./library/libraryStore";
 import type { SessionCreateData } from "./SessionCreateModal";
 import { useBlockActions } from "./useBlockActions";
 import { useLibraryPanelState } from "./useLibraryPanelState";
@@ -266,6 +267,7 @@ async function runSaveSessionAsTemplate(
     name,
   );
   if (result.ok) {
+    invalidateLibrary("blocks");
     onDone();
     showSuccess(`Saved "${name}" to the Block Library.`);
   } else {

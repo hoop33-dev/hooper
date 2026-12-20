@@ -1,5 +1,6 @@
 "use client";
 
+import { PAGE_SIZE, type Page } from "@/src/lib/pagination";
 import {
   isExercisePlacement,
   isSequencePlacement,
@@ -24,14 +25,16 @@ import {
 import { useToast } from "../ui/Toast";
 import { BlockExerciseMeasurementModal } from "./BlockExerciseMeasurementModal";
 import { BlockList } from "./BlockList";
-import { libraryTemplates, type LibraryTemplate } from "./blockTemplateFilter";
 import { DragIndicatorContext } from "./dnd/DragIndicatorContext";
 import { DragPreviewOverlay } from "./dnd/DragPreviewOverlay";
 import { keepGhostUnderCursor } from "./dnd/keepGhostUnderCursor";
 import type { CreateExerciseActions } from "./exerciseActionsProps";
-import { filterExercises } from "./exerciseFilter";
+import { primeLibraryPage, useKnownLibraryRows } from "./library/libraryStore";
+import {
+  useEditorLibraryPickers,
+  type EditorLibraryPickers,
+} from "./library/useEditorLibraryPickers";
 import { SaveAsTemplatePopover } from "./SaveAsTemplatePopover";
-import { filterSequences } from "./SequenceLibraryPanels";
 import { SessionLibrarySidebar } from "./SessionLibrarySidebar";
 import { SupersetRoundsModal } from "./SupersetRoundsModal";
 import { useLibraryShortcuts } from "./useLibraryShortcuts";
@@ -44,17 +47,27 @@ import { variantOptionsFor } from "./variantOptions";
 interface SessionViewShellProps
   extends SessionViewActions, CreateExerciseActions {
   session: SessionWithBlocks;
+  /** The exercises already placed here (with their variant families). The
+   * library picker pages in the rest as the coach browses it. */
   exercises: ExerciseWithDetails[];
   categories: ExerciseCategoryRow[];
   sessionTemplates?: SessionTemplateSummary[];
-  /** Library sequences for the sidebar; omit to hide sequences entirely. */
+  /** Sequences already known to the page; more are paged in by the picker. */
   sequences?: LibrarySequenceWithDetails[];
+  /** The library's first exercise page, rendered with the page so the
+   * picker shows it without a request of its own. */
+  initialExercisePage?: Page<ExerciseWithDetails>;
+  /** The block editor's own template, left out of its Blocks tab. */
+  excludeTemplateId?: string;
   createSequenceAction?: (
     input: SequenceInput,
   ) => Promise<{ ok: boolean; error?: string; id?: string }>;
 }
 
 type SessionViewState = ReturnType<typeof useSessionViewState>;
+
+const EMPTY_TEMPLATES: SessionTemplateSummary[] = [];
+const EMPTY_SEQUENCES: LibrarySequenceWithDetails[] = [];
 
 function SessionViewModals({
   state,
@@ -148,11 +161,12 @@ function isSessionModalOpen(state: SessionViewState): boolean {
 function createQuickAddHandlers(
   sessionId: string,
   state: SessionViewState,
-  filteredExercises: ExerciseWithDetails[],
-  filteredBlockTemplates: LibraryTemplate[],
-  filteredSequences: LibrarySequenceWithDetails[] | undefined,
+  pickers: EditorLibraryPickers,
   showError: (message: string) => void,
 ) {
+  const filteredExercises = pickers.exercises.rows;
+  const filteredBlockTemplates = pickers.blockTemplates;
+  const filteredSequences = pickers.sequences?.rows;
   function onAddBlock() {
     state.blockActions.addBlock(sessionId, "New block");
   }
@@ -205,32 +219,19 @@ function createQuickAddHandlers(
 function useSessionLibraryShortcuts(
   sessionId: string,
   state: SessionViewState,
-  exercises: ExerciseWithDetails[],
-  categories: ExerciseCategoryRow[],
-  sessionTemplates: SessionTemplateSummary[],
-  sequences: LibrarySequenceWithDetails[] | undefined,
+  withSequences: boolean,
+  excludeTemplateId: string | undefined,
 ) {
   const { showError } = useToast();
-  const filteredSequences = sequences
-    ? filterSequences(sequences, state.libraryPanel.sequenceSearch)
-    : undefined;
-  const baseExercises = exercises.filter((ex) => !ex.parent_id);
-  const filteredExercises = filterExercises(
-    baseExercises,
-    state.libraryPanel.exerciseSearch,
-    state.libraryPanel.exerciseCategoryId,
-    categories,
-  );
-  const filteredBlockTemplates = libraryTemplates(
-    sessionTemplates,
-    state.libraryPanel.blockSearch,
-  );
+  const pickers = useEditorLibraryPickers(state.libraryPanel, {
+    size: PAGE_SIZE,
+    withSequences,
+    excludeTemplateId,
+  });
   const { onAddBlock, onAddSelected } = createQuickAddHandlers(
     sessionId,
     state,
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
+    pickers,
     showError,
   );
 
@@ -242,12 +243,7 @@ function useSessionLibraryShortcuts(
     onAddSelected,
   });
 
-  return {
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
-    onAddSelected,
-  };
+  return { pickers, onAddSelected };
 }
 
 /** The DndContext + library sidebar + block list + modals — split out of
@@ -260,9 +256,7 @@ function SessionViewBody({
   styles,
   unitTypes,
   state,
-  filteredExercises,
-  filteredBlockTemplates,
-  filteredSequences,
+  pickers,
   onQuickAdd,
   saveBlockAsTemplateAction,
   createExerciseActions,
@@ -273,9 +267,7 @@ function SessionViewBody({
   styles: ExerciseStyleRow[];
   unitTypes: UnitTypeRow[];
   state: SessionViewState;
-  filteredExercises: ExerciseWithDetails[];
-  filteredBlockTemplates: LibraryTemplate[];
-  filteredSequences?: LibrarySequenceWithDetails[];
+  pickers: EditorLibraryPickers;
   onQuickAdd: () => void;
   saveBlockAsTemplateAction: SessionViewActions["saveBlockAsTemplateAction"];
   createExerciseActions: CreateExerciseActions;
@@ -291,12 +283,9 @@ function SessionViewBody({
         onDragCancel={state.dnd.handleDragCancel}>
         <DragIndicatorContext.Provider value={state.dnd.indicator}>
           <SessionLibrarySidebar
-            exercises={exercises}
             categories={categories}
             libraryPanel={state.libraryPanel}
-            filteredExercises={filteredExercises}
-            filteredBlockTemplates={filteredBlockTemplates}
-            filteredSequences={filteredSequences}
+            pickers={pickers}
             onQuickAdd={onQuickAdd}
             {...createExerciseActions}
           />
@@ -355,11 +344,13 @@ function SessionViewBody({
 
 export function SessionViewShell({
   session,
-  exercises,
+  exercises: exerciseSeed,
   categories,
   styles,
   unitTypes,
-  sessionTemplates = [],
+  sessionTemplates: templateSeed = EMPTY_TEMPLATES,
+  excludeTemplateId,
+  initialExercisePage,
   profileId,
   createExerciseAction,
   updateExerciseAction,
@@ -372,8 +363,24 @@ export function SessionViewShell({
   createSequenceAction,
   ...actions
 }: SessionViewShellProps) {
+  if (initialExercisePage) {
+    primeLibraryPage(
+      "exercises",
+      { q: "", page: 1, size: PAGE_SIZE },
+      initialExercisePage,
+    );
+  }
   // Sequences only show where the page can actually place them.
-  const sequenceList = actions.addSequenceToBlockAction ? sequences : undefined;
+  const withSequences = !!actions.addSequenceToBlockAction;
+  // Everything the page knows: the server's seed plus every row a picker
+  // has paged in, so drops, previews and variant options always resolve.
+  const exercises = useKnownLibraryRows("exercises", exerciseSeed);
+  const sessionTemplates = useKnownLibraryRows("blocks", templateSeed);
+  const knownSequences = useKnownLibraryRows(
+    "sequences",
+    sequences ?? EMPTY_SEQUENCES,
+  );
+  const sequenceList = withSequences ? knownSequences : undefined;
   const state = useSessionViewState(
     session,
     exercises,
@@ -382,18 +389,11 @@ export function SessionViewShell({
     sequenceList,
   );
 
-  const {
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
-    onAddSelected,
-  } = useSessionLibraryShortcuts(
+  const { pickers, onAddSelected } = useSessionLibraryShortcuts(
     session.id,
     state,
-    exercises,
-    categories,
-    sessionTemplates,
-    sequenceList,
+    withSequences,
+    excludeTemplateId,
   );
 
   const createExerciseActions: CreateExerciseActions = {
@@ -426,9 +426,7 @@ export function SessionViewShell({
           styles={styles}
           unitTypes={unitTypes}
           state={state}
-          filteredExercises={filteredExercises}
-          filteredBlockTemplates={filteredBlockTemplates}
-          filteredSequences={filteredSequences}
+          pickers={pickers}
           onQuickAdd={onAddSelected}
           saveBlockAsTemplateAction={actions.saveBlockAsTemplateAction}
           createExerciseActions={createExerciseActions}

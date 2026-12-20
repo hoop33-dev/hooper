@@ -1,13 +1,15 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
 import type { SessionTemplateRow, SessionTemplateSummary } from "@hooper/db";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ListToolbar, matchesSearch } from "../ui/ListToolbar";
+import { ListToolbar } from "../ui/ListToolbar";
 import { PageHeader } from "../ui/PageHeader";
 import { PortalButton } from "../ui/PortalButton";
 import { useToast } from "../ui/Toast";
 import { useOptimisticList } from "../ui/useOptimisticList";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import { BlockLibraryCreateModal } from "./BlockLibraryCreateModal";
 import { BlockLibraryTable } from "./BlockLibraryTable";
 import { BlockTemplateEditDrawer } from "./BlockTemplateEditDrawer";
@@ -15,7 +17,9 @@ import { BlockTemplateEditDrawer } from "./BlockTemplateEditDrawer";
 type ActionResult<T = undefined> = { ok: boolean; error?: string; data?: T };
 
 interface BlockLibraryListShellProps {
-  templates: SessionTemplateSummary[];
+  page: Page<SessionTemplateSummary>;
+  /** The committed search the page was fetched with. */
+  q: string;
   createAction: (name: string) => Promise<ActionResult<SessionTemplateRow>>;
   renameAction: (id: string, name: string) => Promise<ActionResult>;
   deleteAction: (id: string) => Promise<ActionResult>;
@@ -54,18 +58,18 @@ function EmptyState({
 }
 
 export function BlockLibraryListShell({
-  templates,
+  page,
+  q,
   createAction,
   renameAction,
   deleteAction,
 }: BlockLibraryListShellProps) {
   const router = useRouter();
   const { showError } = useToast();
-  const { items: localTemplates, mutate } = useOptimisticList(templates);
+  const { items: localTemplates, mutate } = useOptimisticList(page.rows);
+  const list = usePagedList({ page: page.page, q });
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<SessionTemplateSummary | null>(null);
-  const [search, setSearch] = useState("");
-  const filtered = localTemplates.filter((t) => matchesSearch(search, t.name));
 
   async function handleCreate(name: string) {
     const result = await createAction(name);
@@ -106,22 +110,28 @@ export function BlockLibraryListShell({
         subtitle="Save blocks and sessions once, reuse them across every program"
       />
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search templates…"
         onCreate={() => setCreateOpen(true)}
+        busy={list.isPending}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {filtered.length === 0 ? (
+      <PagedListArea
+        list={list}
+        page={page}
+        shownCount={localTemplates.length}
+        noun="templates"
+        q={q}>
+        {localTemplates.length === 0 ? (
           <EmptyState
-            hasSearch={localTemplates.length > 0}
+            hasSearch={!!q}
             onCreateClick={() => setCreateOpen(true)}
           />
         ) : (
-          <BlockLibraryTable templates={filtered} onEdit={setEditing} />
+          <BlockLibraryTable templates={localTemplates} onEdit={setEditing} />
         )}
-      </div>
+      </PagedListArea>
 
       {createOpen && (
         <BlockLibraryCreateModal

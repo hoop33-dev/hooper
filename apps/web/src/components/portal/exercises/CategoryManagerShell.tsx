@@ -1,20 +1,31 @@
 "use client";
 
-import { useState } from "react";
-import type { ExerciseCategoryRow, ExerciseWithDetails, ExerciseCategoryTreeNode } from "@hooper/db";
 import { buildCategoryTree } from "@/src/lib/categoryTree";
-import { CategorySidebar } from "./CategorySidebar";
+import type { CatalogExerciseRef } from "@/src/services/exercise.service";
+import type { ExerciseCategoryRow, ExerciseCategoryTreeNode } from "@hooper/db";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { CategoryDetailPanel } from "./CategoryDetailPanel";
+import { CategorySidebar } from "./CategorySidebar";
 import type { DropPosition } from "./CategoryTree";
 
 interface CategoryManagerShellProps {
   initialCategories: ExerciseCategoryRow[];
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   initialSelectedId?: string;
-  createAction: (data: { name: string; description: string; parent_id?: string; created_by: string }) => Promise<{ ok: boolean; error?: string; data?: ExerciseCategoryRow }>;
-  updateAction: (id: string, data: { name?: string; description?: string; parent_id?: string | null }) => Promise<{ ok: boolean; error?: string }>;
+  createAction: (data: {
+    name: string;
+    description: string;
+    parent_id?: string;
+    created_by: string;
+  }) => Promise<{ ok: boolean; error?: string; data?: ExerciseCategoryRow }>;
+  updateAction: (
+    id: string,
+    data: { name?: string; description?: string; parent_id?: string | null },
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteAction: (id: string) => Promise<{ ok: boolean; error?: string }>;
-  reorderAction: (updates: { id: string; position: number }[]) => Promise<{ ok: boolean; error?: string }>;
+  reorderAction: (
+    updates: { id: string; position: number }[],
+  ) => Promise<{ ok: boolean; error?: string }>;
   profileId: string;
 }
 
@@ -25,7 +36,10 @@ function computeDropResult(
   dragId: string,
   targetId: string,
   position: DropPosition,
-): { newParentId: string | null; positionUpdates: { id: string; position: number }[] } | null {
+): {
+  newParentId: string | null;
+  positionUpdates: { id: string; position: number }[];
+} | null {
   const drag = categories.find((c) => c.id === dragId);
   const target = categories.find((c) => c.id === targetId);
   if (!drag || !target) return null;
@@ -55,7 +69,9 @@ function computeDropResult(
   const oldUpdates =
     oldParentId !== newParentId
       ? categories
-          .filter((c) => (c.parent_id ?? null) === oldParentId && c.id !== dragId)
+          .filter(
+            (c) => (c.parent_id ?? null) === oldParentId && c.id !== dragId,
+          )
           .sort((a, b) => a.position - b.position)
           .map((c, i) => ({ id: c.id, position: i }))
       : [];
@@ -67,28 +83,83 @@ function computeDropResult(
   return { newParentId, positionUpdates };
 }
 
+/** Moving a category in the sidebar tree: updates the list straight away,
+ * then saves the new parent and sibling positions. A plain closure factory
+ * (no hooks), split out to keep CategoryManagerShell under the lint's
+ * max-lines-per-function limit. */
+function categoryDropHandler(
+  categories: ExerciseCategoryRow[],
+  setCategories: Dispatch<SetStateAction<ExerciseCategoryRow[]>>,
+  updateAction: CategoryManagerShellProps["updateAction"],
+  reorderAction: CategoryManagerShellProps["reorderAction"],
+) {
+  return async function handleDrop(
+    dragId: string,
+    targetId: string,
+    position: DropPosition,
+  ) {
+    const r = computeDropResult(categories, dragId, targetId, position);
+    if (!r) return;
+    const drag = categories.find((c) => c.id === dragId)!;
+    setCategories((prev) =>
+      prev.map((c) => {
+        if (c.id === dragId) return { ...c, parent_id: r.newParentId };
+        const u = r.positionUpdates.find((p) => p.id === c.id);
+        return u ? { ...c, position: u.position } : c;
+      }),
+    );
+    const ops: Promise<{ ok: boolean }>[] = [];
+    if ((drag.parent_id ?? null) !== r.newParentId)
+      ops.push(updateAction(dragId, { parent_id: r.newParentId }));
+    if (r.positionUpdates.length > 0)
+      ops.push(reorderAction(r.positionUpdates));
+    await Promise.all(ops);
+  };
+}
+
 export function CategoryManagerShell(props: CategoryManagerShellProps) {
   const {
-    initialCategories, exercises, initialSelectedId, createAction,
-    updateAction, deleteAction, reorderAction, profileId,
+    initialCategories,
+    exercises,
+    initialSelectedId,
+    createAction,
+    updateAction,
+    deleteAction,
+    reorderAction,
+    profileId,
   } = props;
   const [categories, setCategories] = useState(initialCategories);
-  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId ?? null);
-  const [mode, setMode] = useState<PanelMode>(initialSelectedId ? "view" : "blank");
+  const [selectedId, setSelectedId] = useState<string | null>(
+    initialSelectedId ?? null,
+  );
+  const [mode, setMode] = useState<PanelMode>(
+    initialSelectedId ? "view" : "blank",
+  );
 
   const tree: ExerciseCategoryTreeNode[] = buildCategoryTree(
     categories.map((c) => ({
       ...c,
-      exercise_count: exercises.filter((ex) => ex.categories.some((ec) => ec.id === c.id)).length,
+      exercise_count: exercises.filter((ex) => ex.categoryIds.includes(c.id))
+        .length,
     })),
   );
 
   const selectedCategory = categories.find((c) => c.id === selectedId) ?? null;
 
-  function handleSelect(id: string) { setSelectedId(id); setMode("view"); }
-  function handleStartCreate() { setSelectedId(null); setMode("create"); }
+  function handleSelect(id: string) {
+    setSelectedId(id);
+    setMode("view");
+  }
+  function handleStartCreate() {
+    setSelectedId(null);
+    setMode("create");
+  }
 
-  async function handleCreate(data: { name: string; description: string; parent_id?: string }) {
+  async function handleCreate(data: {
+    name: string;
+    description: string;
+    parent_id?: string;
+  }) {
     const result = await createAction({ ...data, created_by: profileId });
     if (result.ok && result.data) {
       setCategories((prev) => [...prev, result.data!]);
@@ -97,12 +168,24 @@ export function CategoryManagerShell(props: CategoryManagerShellProps) {
     }
   }
 
-  async function handleUpdate(id: string, data: { name: string; description: string; parent_id?: string | null }) {
+  async function handleUpdate(
+    id: string,
+    data: { name: string; description: string; parent_id?: string | null },
+  ) {
     const result = await updateAction(id, data);
     if (result.ok) {
-      setCategories((prev) => prev.map((c) =>
-        c.id === id ? { ...c, name: data.name, description: data.description, parent_id: data.parent_id ?? null } : c,
-      ));
+      setCategories((prev) =>
+        prev.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                name: data.name,
+                description: data.description,
+                parent_id: data.parent_id ?? null,
+              }
+            : c,
+        ),
+      );
     }
   }
 
@@ -115,20 +198,12 @@ export function CategoryManagerShell(props: CategoryManagerShellProps) {
     }
   }
 
-  async function handleDrop(dragId: string, targetId: string, position: DropPosition) {
-    const r = computeDropResult(categories, dragId, targetId, position);
-    if (!r) return;
-    const drag = categories.find((c) => c.id === dragId)!;
-    setCategories((prev) => prev.map((c) => {
-      if (c.id === dragId) return { ...c, parent_id: r.newParentId };
-      const u = r.positionUpdates.find((p) => p.id === c.id);
-      return u ? { ...c, position: u.position } : c;
-    }));
-    const ops: Promise<{ ok: boolean }>[] = [];
-    if ((drag.parent_id ?? null) !== r.newParentId) ops.push(updateAction(dragId, { parent_id: r.newParentId }));
-    if (r.positionUpdates.length > 0) ops.push(reorderAction(r.positionUpdates));
-    await Promise.all(ops);
-  }
+  const handleDrop = categoryDropHandler(
+    categories,
+    setCategories,
+    updateAction,
+    reorderAction,
+  );
 
   return (
     <CategoryManagerLayout
@@ -149,20 +224,41 @@ export function CategoryManagerShell(props: CategoryManagerShellProps) {
 }
 
 function CategoryManagerLayout({
-  tree, selectedId, selectedCategory, categories, exercises, mode,
-  handleSelect, handleStartCreate, handleDrop, handleCreate, handleUpdate, handleDelete,
+  tree,
+  selectedId,
+  selectedCategory,
+  categories,
+  exercises,
+  mode,
+  handleSelect,
+  handleStartCreate,
+  handleDrop,
+  handleCreate,
+  handleUpdate,
+  handleDelete,
 }: {
   tree: ExerciseCategoryTreeNode[];
   selectedId: string | null;
   selectedCategory: ExerciseCategoryRow | null;
   categories: ExerciseCategoryRow[];
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   mode: PanelMode;
   handleSelect: (id: string) => void;
   handleStartCreate: () => void;
-  handleDrop: (dragId: string, targetId: string, position: DropPosition) => Promise<void>;
-  handleCreate: (data: { name: string; description: string; parent_id?: string }) => Promise<void>;
-  handleUpdate: (id: string, data: { name: string; description: string; parent_id?: string | null }) => Promise<void>;
+  handleDrop: (
+    dragId: string,
+    targetId: string,
+    position: DropPosition,
+  ) => Promise<void>;
+  handleCreate: (data: {
+    name: string;
+    description: string;
+    parent_id?: string;
+  }) => Promise<void>;
+  handleUpdate: (
+    id: string,
+    data: { name: string; description: string; parent_id?: string | null },
+  ) => Promise<void>;
   handleDelete: (id: string) => Promise<void>;
 }) {
   return (

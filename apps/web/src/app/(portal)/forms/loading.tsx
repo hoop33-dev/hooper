@@ -5,6 +5,7 @@ export default function FormsLoading() {
   return (
     <PageSkeleton
       toolbar
+      pager
       title="Forms"
       subtitle="Build check-in forms athletes fill out before a workout">
       <TableSkeleton

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ListToolbarSkeleton } from "./ListToolbar";
 import { PageHeader } from "./PageHeader";
+import { PaginationFooterSkeleton } from "./Pagination";
 
 interface PageSkeletonProps {
   title: string;
@@ -12,6 +13,8 @@ interface PageSkeletonProps {
   toolbarFilter?: boolean;
   /** Include the create-button placeholder in the toolbar. */
   toolbarCreate?: boolean;
+  /** Add the pagination footer placeholder under the list. */
+  pager?: boolean;
   children: ReactNode;
 }
 
@@ -26,6 +29,7 @@ export function PageSkeleton({
   toolbar = false,
   toolbarFilter = false,
   toolbarCreate = true,
+  pager = false,
   children,
 }: PageSkeletonProps) {
   return (
@@ -39,6 +43,7 @@ export function PageSkeleton({
         </ListToolbarSkeleton>
       )}
       <div className="flex-1 overflow-y-auto px-7 py-2">{children}</div>
+      {pager && <PaginationFooterSkeleton />}
     </div>
   );
 }

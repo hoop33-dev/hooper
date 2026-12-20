@@ -5,6 +5,7 @@ export default function AthletesLoading() {
   return (
     <PageSkeleton
       toolbar
+      pager
       toolbarCreate={false}
       title="Athletes"
       subtitle="Browse athletes and manage their program assignments">

@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -28,6 +36,85 @@ export type CreateSessionFromTemplateInput = {
   week_number: number;
 };
 
+const TEMPLATE_SUMMARY_SELECT =
+  "*, block_templates(id, name, block_template_exercises(count))";
+/** Same, limited to templates with at least one block (`!inner`). */
+const NON_EMPTY_TEMPLATE_SUMMARY_SELECT =
+  "*, block_templates(id, name, block_template_exercises(count)), has_blocks:block_templates!inner(id)";
+
+type RawSummaryBlock = {
+  id: string;
+  name: string;
+  block_template_exercises: { count: number }[] | { count: number };
+};
+
+type RawTemplateSummary = { block_templates: unknown; has_blocks?: unknown };
+
+function toTemplateSummary({
+  block_templates,
+  has_blocks: _,
+  ...t
+}: RawTemplateSummary): SessionTemplateSummary {
+  return {
+    ...t,
+    blocks: (block_templates as RawSummaryBlock[]).map((b) => ({
+      id: b.id,
+      name: b.name,
+      exerciseCount: Array.isArray(b.block_template_exercises)
+        ? (b.block_template_exercises[0]?.count ?? 0)
+        : (b.block_template_exercises?.count ?? 0),
+    })),
+  } as unknown as SessionTemplateSummary;
+}
+
+/** One page of block-library templates, most recently edited first. Also
+ * what the editors' Blocks picker pages through. */
+export async function listSessionTemplatesPage({
+  page,
+  q,
+  pageSize = PAGE_SIZE,
+  nonEmptyOnly = false,
+  excludeId,
+}: ListParams & {
+  pageSize?: number;
+  /** The editors' picker skips templates with no blocks (nothing to drag). */
+  nonEmptyOnly?: boolean;
+  /** The block editor leaves out the template being edited. */
+  excludeId?: string;
+}): Promise<Result<Page<SessionTemplateSummary>>> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("session_templates")
+          .select(
+            nonEmptyOnly
+              ? NON_EMPTY_TEMPLATE_SUMMARY_SELECT
+              : TEMPLATE_SUMMARY_SELECT,
+            { count: "exact" },
+          );
+        if (excludeId) query = query.neq("id", excludeId);
+        if (q) query = query.or(ilikeAnyFilter(["name"], q));
+        return query.order("updated_at", { ascending: false }).order("id");
+      },
+      page,
+      pageSize,
+    );
+    if (!result.ok) return err(result.error);
+    return ok(
+      mapPage(
+        result.data,
+        (result.data.rows as unknown as RawTemplateSummary[]).map(
+          toTemplateSummary,
+        ),
+      ),
+    );
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
 /** Request-scoped dedup: the Blocks library page and every program / session
  * canvas page read the template list. Does not persist across navigations. */
 export const listSessionTemplates = cache(
@@ -36,26 +123,10 @@ export const listSessionTemplates = cache(
       const supabase = await createClient();
       const { data, error } = await supabase
         .from("session_templates")
-        .select("*, block_templates(id, name, block_template_exercises(count))")
+        .select(TEMPLATE_SUMMARY_SELECT)
         .order("updated_at", { ascending: false });
       if (error) return err(error.message);
-
-      type RawSummaryBlock = {
-        id: string;
-        name: string;
-        block_template_exercises: { count: number }[] | { count: number };
-      };
-      const templates = (data ?? []).map(({ block_templates, ...t }) => ({
-        ...t,
-        blocks: (block_templates as unknown as RawSummaryBlock[]).map((b) => ({
-          id: b.id,
-          name: b.name,
-          exerciseCount: Array.isArray(b.block_template_exercises)
-            ? (b.block_template_exercises[0]?.count ?? 0)
-            : (b.block_template_exercises?.count ?? 0),
-        })),
-      }));
-      return ok(templates as SessionTemplateSummary[]);
+      return ok((data ?? []).map(toTemplateSummary));
     } catch (e) {
       return err(toErrorMessage(e));
     }

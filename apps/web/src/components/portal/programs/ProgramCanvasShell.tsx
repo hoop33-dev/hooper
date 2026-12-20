@@ -1,5 +1,6 @@
 "use client";
 
+import { TRAY_PAGE_SIZE, type Page } from "@/src/lib/pagination";
 import type { SequenceInput } from "@/src/services/sequence.service";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import type {
@@ -16,16 +17,18 @@ import {
   sequenceSupportFor,
 } from "../sequences/SequenceSupportContext";
 import { useToast } from "../ui/Toast";
-import { libraryTemplates, type LibraryTemplate } from "./blockTemplateFilter";
 import { DragIndicatorContext } from "./dnd/DragIndicatorContext";
 import { DragPreviewOverlay } from "./dnd/DragPreviewOverlay";
 import { keepGhostUnderCursor } from "./dnd/keepGhostUnderCursor";
 import type { CreateExerciseActions } from "./exerciseActionsProps";
-import { filterExercises } from "./exerciseFilter";
+import { primeLibraryPage, useKnownLibraryRows } from "./library/libraryStore";
+import {
+  useEditorLibraryPickers,
+  type EditorLibraryPickers,
+} from "./library/useEditorLibraryPickers";
 import { useProgramHeaderCollapse } from "./ProgramHeaderCollapseContext";
 import { ProgramLibraryShelf } from "./ProgramLibraryShelf";
 import { SaveAsTemplatePopover } from "./SaveAsTemplatePopover";
-import { filterSequences } from "./SequenceLibraryPanels";
 import { SessionCanvasRow } from "./SessionCanvasRow";
 import { SessionModals } from "./SessionModals";
 import { useLibraryShortcuts } from "./useLibraryShortcuts";
@@ -39,17 +42,25 @@ import { WeekTabStrip } from "./WeekTabStrip";
 interface ProgramCanvasShellProps
   extends ProgramCanvasActions, CreateExerciseActions {
   program: ProgramWithSessions;
+  /** The exercises already placed in the program (with their variant
+   * families). The library tray pages in the rest as the coach browses. */
   exercises: ExerciseWithDetails[];
   categories: ExerciseCategoryRow[];
   sessionTemplates?: SessionTemplateSummary[];
-  /** Library sequences for the shelf; omit to hide sequences entirely. */
+  /** Sequences already known to the page; more are paged in by the tray. */
   sequences?: LibrarySequenceWithDetails[];
+  /** The library's first exercise page, rendered with the page so the
+   * picker shows it without a request of its own. */
+  initialExercisePage?: Page<ExerciseWithDetails>;
   createSequenceAction?: (
     input: SequenceInput,
   ) => Promise<{ ok: boolean; error?: string; id?: string }>;
 }
 
 type CanvasState = ReturnType<typeof useProgramCanvasState>;
+
+const EMPTY_TEMPLATES: SessionTemplateSummary[] = [];
+const EMPTY_SEQUENCES: LibrarySequenceWithDetails[] = [];
 
 /** Only offered once the page has wired up a real save action — a block or
  * session opened outside a program context (e.g. the template editor
@@ -84,31 +95,25 @@ function CanvasDragOverlay({ state }: { state: CanvasState }) {
 
 function ProgramCanvasBody({
   program,
-  exercises,
   categories,
   styles,
   state,
   onSaveBlockAsTemplate,
   saveSessionAsTemplateEnabled,
   createExerciseActions,
-  filteredExercises,
-  filteredBlockTemplates,
-  filteredSequences,
+  pickers,
   onQuickAdd,
   headerCollapsed,
   onToggleHeaderCollapsed,
 }: {
   program: ProgramWithSessions;
-  exercises: ExerciseWithDetails[];
   categories: ExerciseCategoryRow[];
   styles: ExerciseStyleRow[];
   state: CanvasState;
   onSaveBlockAsTemplate: ((blockId: string) => void) | undefined;
   saveSessionAsTemplateEnabled: boolean;
   createExerciseActions: CreateExerciseActions;
-  filteredExercises: ExerciseWithDetails[];
-  filteredBlockTemplates: LibraryTemplate[];
-  filteredSequences?: LibrarySequenceWithDetails[];
+  pickers: EditorLibraryPickers;
   onQuickAdd: () => void;
   headerCollapsed: boolean;
   onToggleHeaderCollapsed: () => void;
@@ -163,12 +168,9 @@ function ProgramCanvasBody({
         onUpdateBlock={state.blockActions.updateBlockSettings}
       />
       <ProgramLibraryShelf
-        exercises={exercises}
         categories={categories}
         libraryPanel={state.libraryPanel}
-        filteredExercises={filteredExercises}
-        filteredBlockTemplates={filteredBlockTemplates}
-        filteredSequences={filteredSequences}
+        pickers={pickers}
         onQuickAdd={onQuickAdd}
         {...createExerciseActions}
       />
@@ -189,11 +191,12 @@ function lastWeekSession(state: CanvasState) {
  * (no React hooks called), just a plain closure factory. */
 function createQuickAddHandlers(
   state: CanvasState,
-  filteredExercises: ExerciseWithDetails[],
-  filteredBlockTemplates: LibraryTemplate[],
-  filteredSequences: LibrarySequenceWithDetails[] | undefined,
+  pickers: EditorLibraryPickers,
   showError: (message: string) => void,
 ) {
+  const filteredExercises = pickers.exercises.rows;
+  const filteredBlockTemplates = pickers.blockTemplates;
+  const filteredSequences = pickers.sequences?.rows;
   function onAddBlock() {
     const lastSession = lastWeekSession(state);
     if (!lastSession) {
@@ -268,33 +271,18 @@ function isProgramModalOpen(state: CanvasState): boolean {
  * max-lines-per-function limit. */
 function useProgramLibraryShortcuts(
   state: CanvasState,
-  exercises: ExerciseWithDetails[],
-  categories: ExerciseCategoryRow[],
-  sessionTemplates: SessionTemplateSummary[],
   headerCollapsed: boolean,
   setHeaderCollapsed: (value: boolean) => void,
-  sequences: LibrarySequenceWithDetails[] | undefined,
+  withSequences: boolean,
 ) {
   const { showError } = useToast();
-  const filteredSequences = sequences
-    ? filterSequences(sequences, state.libraryPanel.sequenceSearch)
-    : undefined;
-  const baseExercises = exercises.filter((ex) => !ex.parent_id);
-  const filteredExercises = filterExercises(
-    baseExercises,
-    state.libraryPanel.exerciseSearch,
-    state.libraryPanel.exerciseCategoryId,
-    categories,
-  );
-  const filteredBlockTemplates = libraryTemplates(
-    sessionTemplates,
-    state.libraryPanel.blockSearch,
-  );
+  const pickers = useEditorLibraryPickers(state.libraryPanel, {
+    size: TRAY_PAGE_SIZE,
+    withSequences,
+  });
   const { onAddBlock, onAddSelected } = createQuickAddHandlers(
     state,
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
+    pickers,
     showError,
   );
 
@@ -317,12 +305,7 @@ function useProgramLibraryShortcuts(
     },
   });
 
-  return {
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
-    onAddSelected,
-  };
+  return { pickers, onAddSelected };
 }
 
 function ProgramCanvasModals({
@@ -353,7 +336,6 @@ function ProgramCanvasModals({
         sessionModal={state.sessionModal}
         onCloseSessionModal={() => state.setSessionModal(null)}
         existingSessions={state.sessions}
-        sessionTemplates={state.sessionTemplates}
         totalWeeks={totalWeeks}
         exercises={exercises}
         styles={styles}
@@ -449,19 +431,11 @@ function ProgramCanvasContent({
   const { headerCollapsed, setHeaderCollapsed, toggleHeaderCollapsed } =
     useProgramHeaderCollapse();
 
-  const {
-    filteredExercises,
-    filteredBlockTemplates,
-    filteredSequences,
-    onAddSelected,
-  } = useProgramLibraryShortcuts(
+  const { pickers, onAddSelected } = useProgramLibraryShortcuts(
     state,
-    exercises,
-    categories,
-    sessionTemplates,
     headerCollapsed,
     setHeaderCollapsed,
-    sequenceList,
+    !!sequenceList,
   );
 
   return (
@@ -476,16 +450,13 @@ function ProgramCanvasContent({
         <DragIndicatorContext.Provider value={state.dnd.indicator}>
           <ProgramCanvasBody
             program={program}
-            exercises={exercises}
             categories={categories}
             styles={styles}
             state={state}
             onSaveBlockAsTemplate={onSaveBlockAsTemplate}
             saveSessionAsTemplateEnabled={!!actions.saveSessionAsTemplateAction}
             createExerciseActions={createExerciseActions}
-            filteredExercises={filteredExercises}
-            filteredBlockTemplates={filteredBlockTemplates}
-            filteredSequences={filteredSequences}
+            pickers={pickers}
             onQuickAdd={onAddSelected}
             headerCollapsed={headerCollapsed}
             onToggleHeaderCollapsed={toggleHeaderCollapsed}
@@ -509,20 +480,45 @@ function ProgramCanvasContent({
 export function ProgramCanvasShell({
   sequences,
   createSequenceAction,
+  exercises: exerciseSeed,
+  sessionTemplates: templateSeed = EMPTY_TEMPLATES,
+  initialExercisePage,
   ...props
 }: ProgramCanvasShellProps) {
+  if (initialExercisePage) {
+    primeLibraryPage(
+      "exercises",
+      { q: "", page: 1, size: TRAY_PAGE_SIZE },
+      initialExercisePage,
+    );
+  }
+  // Everything the page knows: the server's seed plus every row the tray
+  // has paged in, so drops, previews and variant options always resolve.
+  const exercises = useKnownLibraryRows("exercises", exerciseSeed);
+  const sessionTemplates = useKnownLibraryRows("blocks", templateSeed);
+  const knownSequences = useKnownLibraryRows(
+    "sequences",
+    sequences ?? EMPTY_SEQUENCES,
+  );
   // Sequences only show where the page can actually place them.
-  const sequenceList = props.addSequenceToBlockAction ? sequences : undefined;
+  const sequenceList = props.addSequenceToBlockAction
+    ? knownSequences
+    : undefined;
   return (
     <SequenceSupportProvider
       value={sequenceSupportFor(
         sequenceList,
-        props.exercises,
+        exercises,
         props.categories,
         props.unitTypes,
         createSequenceAction,
       )}>
-      <ProgramCanvasContent {...props} sequenceList={sequenceList} />
+      <ProgramCanvasContent
+        {...props}
+        exercises={exercises}
+        sessionTemplates={sessionTemplates}
+        sequenceList={sequenceList}
+      />
     </SequenceSupportProvider>
   );
 }

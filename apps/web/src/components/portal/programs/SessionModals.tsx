@@ -9,7 +9,6 @@ import type {
   ExerciseStyleRow,
   ExerciseWithDetails,
   SessionRow,
-  SessionTemplateSummary,
   UnitTypeRow,
 } from "@hooper/db";
 import { BlockSequenceModal } from "../sequences/BlockSequenceModal";
@@ -94,7 +93,6 @@ interface SessionModalsProps {
   sessionModal: SessionModalState;
   onCloseSessionModal: () => void;
   existingSessions: SessionRow[];
-  sessionTemplates?: SessionTemplateSummary[];
   totalWeeks: number;
   exercises: ExerciseWithDetails[];
   styles: ExerciseStyleRow[];
@@ -142,7 +140,6 @@ export function SessionModals({
   sessionModal,
   onCloseSessionModal,
   existingSessions,
-  sessionTemplates,
   totalWeeks,
   exercises,
   styles,
@@ -171,7 +168,6 @@ export function SessionModals({
         <SessionCreateModal
           weekNumber={sessionModal.weekNumber}
           existingSessions={existingSessions}
-          sessionTemplates={sessionTemplates}
           seedExerciseName={seedExerciseName}
           onClose={onCloseSessionModal}
           onCreate={onCreateSession}

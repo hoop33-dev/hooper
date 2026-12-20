@@ -1,4 +1,5 @@
 import { ListToolbarSkeleton } from "@/src/components/portal/ui/ListToolbar";
+import { PaginationFooterSkeleton } from "@/src/components/portal/ui/Pagination";
 import { TableSkeleton } from "@/src/components/portal/ui/TableSkeleton";
 
 /**
@@ -20,6 +21,7 @@ export function ExerciseLibrarySkeleton() {
           columns={["Exercise", "Categories", "Unit types", "Created"]}
         />
       </div>
+      <PaginationFooterSkeleton />
     </div>
   );
 }

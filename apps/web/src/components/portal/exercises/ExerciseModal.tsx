@@ -1,10 +1,10 @@
 "use client";
 
+import type { ExerciseOption } from "@/src/services/exercise.service";
 import type {
   ExerciseCategoryRow,
   ExerciseStyleRow,
   ExerciseVideoSource,
-  ExerciseWithDetails,
   UnitTypeRow,
 } from "@hooper/db";
 import type { MouseEvent } from "react";
@@ -147,7 +147,7 @@ type ModalLayoutProps = {
   photos: PhotoDraft[];
   onPhotosChange: (photos: PhotoDraft[]) => void;
   photoErrors?: Record<string, PhotoRowErrors>;
-  baseExercises: ExerciseWithDetails[];
+  baseExercises: ExerciseOption[];
   parentId: string;
   onParentChange: (id: string) => void;
   hasVariants: boolean;
@@ -321,7 +321,7 @@ type ModalMainColumnProps = {
   onCategoryChange: (ids: string[]) => void;
   createCategoryAction?: ExerciseModalProps["createCategoryAction"];
   profileId: string;
-  baseExercises: ExerciseWithDetails[];
+  baseExercises: ExerciseOption[];
   parentId: string;
   onParentChange: (id: string) => void;
   hasVariants: boolean;

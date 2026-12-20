@@ -1,9 +1,21 @@
 import type { ProgramCreateFormData } from "@/src/components/portal/programs/ProgramCreateModal";
 import { ProgramsListShell } from "@/src/components/portal/programs/ProgramsListShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import {
+  emptyPage,
+  firstParam,
+  PAGE_SIZE,
+  parseListParams,
+  pastEndRedirect,
+  type SearchParams,
+} from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listForms } from "@/src/services/form.service";
-import { listPrograms } from "@/src/services/program.service";
+import { listFormOptions } from "@/src/services/form.service";
+import {
+  listProgramsPage,
+  type ProgramStatusFilter,
+} from "@/src/services/program.service";
+import { redirect } from "next/navigation";
 import {
   attachFormToProgramAction,
   createProgramAction,
@@ -15,17 +27,24 @@ import {
 export default async function ProgramsPage({
   searchParams,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<SearchParams>;
 }) {
-  const [programsResult, formsResult, profileResult, resolvedSearchParams] =
-    await Promise.all([
-      listPrograms(),
-      listForms(),
-      getCoachProfileId(),
-      searchParams,
-    ]);
+  const resolvedSearchParams = await searchParams;
+  const params = parseListParams(resolvedSearchParams);
+  const rawStatus = firstParam(resolvedSearchParams, "status");
+  const status: ProgramStatusFilter =
+    rawStatus === "draft" || rawStatus === "active" ? rawStatus : "";
+  const [programsResult, formsResult, profileResult] = await Promise.all([
+    listProgramsPage({ ...params, status }),
+    listFormOptions(),
+    getCoachProfileId(),
+  ]);
 
-  const programs = programsResult.ok ? programsResult.data : [];
+  const page = programsResult.ok
+    ? programsResult.data
+    : emptyPage<never>(params.page, PAGE_SIZE);
+  const outOfRange = pastEndRedirect("/programs", resolvedSearchParams, page);
+  if (outOfRange) redirect(outOfRange);
   const forms = formsResult.ok ? formsResult.data : [];
   const profileId = profileResult.ok ? profileResult.data : "";
   const initialCreateOpen = resolvedSearchParams.create === "1";
@@ -42,7 +61,9 @@ export default async function ProgramsPage({
         subtitle="Create and manage training programs for your athletes"
       />
       <ProgramsListShell
-        programs={programs}
+        page={page}
+        q={params.q}
+        status={status}
         forms={forms}
         initialCreateOpen={initialCreateOpen}
         createAction={wrappedCreate}

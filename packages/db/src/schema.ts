@@ -1242,6 +1242,31 @@ export type Database = {
           parent_name: string | null;
         }[];
       };
+      /** One page of exercise ids, best match first, plus the total
+       * (20261220000000_list_pagination.sql). */
+      search_exercise_ids: {
+        Args: {
+          p_query?: string | null;
+          p_category_ids?: string[] | null;
+          p_bases_only?: boolean;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: { total: number; ids: string[] }[];
+      };
+      /** The same page with the rows (and their variants) embedded, in one
+       * round-trip (20261221000000_search_exercises_page.sql). `rows` is
+       * unordered; `ids` carries the ranked order. */
+      search_exercises_page: {
+        Args: {
+          p_query?: string | null;
+          p_category_ids?: string[] | null;
+          p_bases_only?: boolean;
+          p_limit?: number;
+          p_offset?: number;
+        };
+        Returns: { total: number; ids: string[]; rows: unknown[] };
+      };
       coach_athlete_programs: {
         Args: { p_profile_ids: string[] };
         Returns: {

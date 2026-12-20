@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -35,7 +43,12 @@ export type UpdateProgramInput = {
 };
 
 type RawSession = SessionRow & { blocks: RawBlock[] };
-type RawProgram = ProgramRow & { sessions: RawSession[] };
+type EditorName = { first_name: string | null; last_name: string | null };
+type RawProgram = ProgramRow & {
+  sessions: RawSession[];
+  updater: EditorName | null;
+  creator: EditorName | null;
+};
 
 /** "First L." — short enough to sit at the end of the week-tabs row without
  * crowding it. */
@@ -63,6 +76,49 @@ function sessionsPerWeekRange(
   return [Math.min(...values), Math.max(...values)];
 }
 
+function toProgramSummary(row: { sessions?: unknown }): ProgramSummary {
+  const sessions = Array.isArray(row.sessions)
+    ? (row.sessions as { week_number: number }[])
+    : [];
+  return {
+    ...row,
+    sessionCount: sessions.length,
+    sessionsPerWeek: sessionsPerWeekRange(sessions),
+  } as unknown as ProgramSummary;
+}
+
+export type ProgramStatusFilter = "draft" | "active" | "";
+
+/** One page of the Programs list, newest first, optionally narrowed to
+ * draft or active. Only the page's sessions are pulled for the counts. */
+export async function listProgramsPage({
+  page,
+  q,
+  status,
+}: ListParams & { status: ProgramStatusFilter }): Promise<
+  Result<Page<ProgramSummary>>
+> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("programs")
+          .select("*, sessions(week_number)", { count: "exact" });
+        if (status) query = query.eq("status", status);
+        if (q) query = query.or(ilikeAnyFilter(["name", "description"], q));
+        return query.order("updated_at", { ascending: false }).order("id");
+      },
+      page,
+      PAGE_SIZE,
+    );
+    if (!result.ok) return err(result.error);
+    return ok(mapPage(result.data, result.data.rows.map(toProgramSummary)));
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
 /** Request-scoped: several pages (dashboard, form detail, team detail) read
  * the program list alongside other data — `cache()` collapses same-render
  * duplicate calls to one query. Does not persist across navigations. */
@@ -76,19 +132,7 @@ export const listPrograms = cache(
         .order("updated_at", { ascending: false });
 
       if (error) return err(error.message);
-
-      const rows = (data ?? []).map((row) => {
-        const sessions = Array.isArray(row.sessions)
-          ? (row.sessions as { week_number: number }[])
-          : [];
-        return {
-          ...row,
-          sessionCount: sessions.length,
-          sessionsPerWeek: sessionsPerWeekRange(sessions),
-        };
-      });
-
-      return ok(rows as ProgramSummary[]);
+      return ok((data ?? []).map(toProgramSummary));
     } catch (e) {
       return err(toErrorMessage(e));
     }
@@ -266,28 +310,26 @@ export async function getProgramById(
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("programs")
-      .select(`*, sessions(${SESSION_SELECT})`)
+      // The last editor's name rides along (embedded through both profile
+      // foreign keys) instead of costing a second round-trip afterwards.
+      .select(
+        `*, sessions(${SESSION_SELECT}), updater:profiles!programs_updated_by_fkey(first_name, last_name), creator:profiles!programs_created_by_fkey(first_name, last_name)`,
+      )
       .eq("id", id)
       .single();
 
     if (error) return err(error.message);
 
-    const raw = data as unknown as RawProgram;
+    const { updater, creator, ...raw } = data as unknown as RawProgram;
+    const editor = raw.updated_by ? updater : creator;
 
-    // The lookup tables are cached per-render (shared with listExercises /
-    // listStyles / listUnitTypes on the same page); the last-editor lookup
-    // runs in the same round-trip group rather than after it.
-    const [allCategories, allStyles, allUnitTypes, { data: editor }] =
-      await Promise.all([
-        getExerciseCategoriesRaw(),
-        getExerciseStylesRaw(),
-        getUnitTypesRaw(),
-        supabase
-          .from("profiles")
-          .select("first_name, last_name")
-          .eq("id", raw.updated_by ?? raw.created_by)
-          .single(),
-      ]);
+    // The lookup tables are cached in-process (shared with listExercises /
+    // listStyles / listUnitTypes on the same page).
+    const [allCategories, allStyles, allUnitTypes] = await Promise.all([
+      getExerciseCategoriesRaw(),
+      getExerciseStylesRaw(),
+      getUnitTypesRaw(),
+    ]);
 
     const sessions = [...raw.sessions]
       .sort((a, b) => a.week_number - b.week_number || a.position - b.position)

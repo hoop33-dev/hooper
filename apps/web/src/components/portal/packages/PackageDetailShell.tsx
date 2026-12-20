@@ -275,6 +275,7 @@ type PackageDetailContextValue = {
   basePath: string;
   /** The Buyers tab's search, whose input sits on the header's tab row. */
   buyerSearch: string;
+  setBuyerSearch: (value: string) => void;
   openModal: (modal: Exclude<Modal, null>) => void;
 };
 
@@ -348,6 +349,7 @@ export function PackageDetailShell({
         memberCounts,
         basePath,
         buyerSearch,
+        setBuyerSearch,
         openModal: setModal,
       }}>
       <div className="flex h-full flex-col overflow-hidden">

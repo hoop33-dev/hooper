@@ -1,6 +1,7 @@
 "use client";
 
-import type { ExerciseWithDetails, UnitTypeRow } from "@hooper/db";
+import type { CatalogExerciseRef } from "@/src/services/exercise.service";
+import type { UnitTypeRow } from "@hooper/db";
 import { useState } from "react";
 import { InlineConfirmBar } from "../ui/InlineConfirmBar";
 import { PortalButton } from "../ui/PortalButton";
@@ -8,7 +9,7 @@ import { PortalInput, PortalTextarea } from "../ui/PortalInput";
 
 interface UnitTypeDetailPanelProps {
   unitType: UnitTypeRow | null;
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   mode: "blank" | "view" | "create";
   onCreate: (data: { name: string; description: string }) => Promise<void>;
   onUpdate: (
@@ -110,7 +111,7 @@ function UnitTypeForm({
   );
 }
 
-function ExerciseListItem({ exercise }: { exercise: ExerciseWithDetails }) {
+function ExerciseListItem({ exercise }: { exercise: CatalogExerciseRef }) {
   return (
     <div className="hover:bg-portal-bg flex items-center gap-3 rounded-lg px-3 py-2.5">
       <div className="bg-portal-orange-soft flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">
@@ -180,7 +181,10 @@ function EditMode({
         Edit unit type
       </h2>
       <UnitTypeForm
-        initial={{ name: unitType.name, description: unitType.description ?? "" }}
+        initial={{
+          name: unitType.name,
+          description: unitType.description ?? "",
+        }}
         onSubmit={async (data) => {
           await onUpdate(unitType.id, data);
           onCancel();

@@ -5,18 +5,20 @@ import { SessionViewShell } from "@/src/components/portal/programs/SessionViewSh
 import { ShortcutsButton } from "@/src/components/portal/programs/ShortcutsButton";
 import { SessionEditorSkeleton } from "@/src/components/portal/ui/CanvasSkeleton";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import { PAGE_SIZE } from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import {
+  listExerciseFamiliesForBlocks,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { getProgramHeader } from "@/src/services/program.service";
-import { listSequences } from "@/src/services/sequence.service";
 import {
   getSessionById,
   getSessionHeader,
   listSessionsForProgram,
 } from "@/src/services/session.service";
-import { listSessionTemplates } from "@/src/services/sessionTemplate.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
 import type { SessionRow } from "@hooper/db";
 import { notFound } from "next/navigation";
@@ -84,33 +86,35 @@ function SessionPageActions({
 async function loadSessionShellData(sessionId: string) {
   const [
     sessionResult,
-    exercisesResult,
     categoriesResult,
     stylesResult,
     unitTypesResult,
-    sessionTemplatesResult,
-    sequencesResult,
+    exercisePageResult,
   ] = await Promise.all([
     getSessionById(sessionId),
-    listExercises(),
     listCategories(),
     listStyles(),
     listUnitTypes(),
-    listSessionTemplates(),
-    listSequences(),
+    // The library panel's first page, fetched alongside so the panel
+    // doesn't have to request it after the page hydrates.
+    listExercisesPage({ page: 1, q: "", basesOnly: true, pageSize: PAGE_SIZE }),
   ]);
+
+  // Only the exercises this session uses (and their variant families): the
+  // library panel pages through the rest on demand, as do blocks/sequences.
+  const exercisesResult = sessionResult.ok
+    ? await listExerciseFamiliesForBlocks(sessionResult.data.blocks)
+    : null;
 
   return {
     session: sessionResult,
-    exercises: exercisesResult.ok ? exercisesResult.data : [],
+    exercises: exercisesResult?.ok ? exercisesResult.data : [],
     categories: categoriesResult.ok ? categoriesResult.data : [],
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
-    sessionTemplates: sessionTemplatesResult.ok
-      ? sessionTemplatesResult.data
-      : [],
-
-    sequences: sequencesResult.ok ? sequencesResult.data : [],
+    initialExercisePage: exercisePageResult.ok
+      ? exercisePageResult.data
+      : undefined,
   };
 }
 
@@ -121,8 +125,11 @@ export default async function SessionViewPage({
 }) {
   const { id, sessionId } = await params;
 
-  // Critical path: the header + prev/next rail. The block tree streams in
-  // behind <Suspense>.
+  // Start the block tree now so it loads alongside the header rather than
+  // after it; it streams in behind <Suspense> when ready.
+  const canvasData = loadSessionShellData(sessionId);
+
+  // Critical path: the header + prev/next rail.
   const [sessionHeader, programHeader, programSessionsResult, profileResult] =
     await Promise.all([
       getSessionHeader(sessionId),
@@ -167,17 +174,17 @@ export default async function SessionViewPage({
         }
       />
       <Suspense fallback={<SessionEditorSkeleton />}>
-        <SessionCanvasData sessionId={sessionId} profileId={profileId} />
+        <SessionCanvasData data={canvasData} profileId={profileId} />
       </Suspense>
     </div>
   );
 }
 
 async function SessionCanvasData({
-  sessionId,
+  data,
   profileId,
 }: {
-  sessionId: string;
+  data: ReturnType<typeof loadSessionShellData>;
   profileId: string;
 }) {
   const {
@@ -186,9 +193,8 @@ async function SessionCanvasData({
     categories,
     styles,
     unitTypes,
-    sessionTemplates,
-    sequences,
-  } = await loadSessionShellData(sessionId);
+    initialExercisePage,
+  } = await data;
 
   if (!sessionResult.ok) notFound();
 
@@ -206,17 +212,16 @@ async function SessionCanvasData({
     <SessionViewShell
       session={sessionResult.data}
       exercises={exercises}
+      initialExercisePage={initialExercisePage}
       categories={categories}
       styles={styles}
       unitTypes={unitTypes}
-      sessionTemplates={sessionTemplates}
       createBlockAction={createBlockAction}
       updateBlockAction={updateBlockAction}
       deleteBlockAction={deleteBlockAction}
       reorderBlocksAction={reorderBlocksAction}
       addExerciseToBlockAction={addExerciseToBlockAction}
       addSequenceToBlockAction={addSequenceToBlockAction}
-      sequences={sequences}
       createSequenceAction={createSequenceAction}
       updateBlockExerciseAction={updateBlockExerciseAction}
       removeExerciseFromBlockAction={removeExerciseFromBlockAction}

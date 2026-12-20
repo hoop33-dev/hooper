@@ -1,12 +1,14 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
 import type { PackageRow, PackageSummary } from "@hooper/db";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PackageIcon } from "../ui/icons";
-import { ListToolbar, matchesSearch } from "../ui/ListToolbar";
+import { ListToolbar } from "../ui/ListToolbar";
 import { PortalButton } from "../ui/PortalButton";
 import { useOptimisticList } from "../ui/useOptimisticList";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import {
   PackageCreateModal,
   type PackageCreateFormData,
@@ -49,23 +51,23 @@ function EmptyState({
 }
 
 export function PackagesListShell({
-  packages,
+  page,
+  q,
   createAction,
   checkSlugAction,
 }: {
-  packages: PackageSummary[];
+  page: Page<PackageSummary>;
+  /** The committed search the page was fetched with. */
+  q: string;
   createAction: (
     data: PackageCreateFormData,
   ) => Promise<ActionResult<PackageRow>>;
   checkSlugAction: (slug: string) => Promise<string | null>;
 }) {
   const router = useRouter();
-  const { items: localPackages, mutate } = useOptimisticList(packages);
+  const { items: localPackages, mutate } = useOptimisticList(page.rows);
+  const list = usePagedList({ page: page.page, q });
   const [createOpen, setCreateOpen] = useState(false);
-  const [search, setSearch] = useState("");
-  const filtered = localPackages.filter((p) =>
-    matchesSearch(search, p.name, p.slug),
-  );
 
   async function handleCreate(
     data: PackageCreateFormData,
@@ -89,22 +91,28 @@ export function PackagesListShell({
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search packages…"
         onCreate={() => setCreateOpen(true)}
+        busy={list.isPending}
       />
 
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {filtered.length === 0 ? (
+      <PagedListArea
+        list={list}
+        page={page}
+        shownCount={localPackages.length}
+        noun="packages"
+        q={q}>
+        {localPackages.length === 0 ? (
           <EmptyState
-            hasSearch={localPackages.length > 0}
+            hasSearch={!!q}
             onCreateClick={() => setCreateOpen(true)}
           />
         ) : (
-          <PackagesTable packages={filtered} />
+          <PackagesTable packages={localPackages} />
         )}
-      </div>
+      </PagedListArea>
 
       {createOpen && (
         <PackageCreateModal

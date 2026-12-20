@@ -5,6 +5,7 @@ export default function PackagesLoading() {
   return (
     <PageSkeleton
       toolbar
+      pager
       title="Packages"
       subtitle="Bundle programs and coaches into something athletes can buy">
       <TableSkeleton

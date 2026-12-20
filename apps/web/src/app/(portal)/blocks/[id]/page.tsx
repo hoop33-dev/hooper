@@ -1,19 +1,19 @@
 import type { ExerciseFormData } from "@/src/components/portal/exercises/ExerciseModal";
 import { SessionViewShell } from "@/src/components/portal/programs/SessionViewShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import { PAGE_SIZE } from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
 import type {
   AddExerciseToBlockInput,
   CreateBlockInput,
 } from "@/src/services/block.service";
-import { listExercises } from "@/src/services/exercise.service";
+import {
+  listExerciseFamiliesForBlocks,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
-import { listSequences } from "@/src/services/sequence.service";
-import {
-  getSessionTemplateById,
-  listSessionTemplates,
-} from "@/src/services/sessionTemplate.service";
+import { getSessionTemplateById } from "@/src/services/sessionTemplate.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
 import type { SessionWithBlocks } from "@hooper/db";
 import { notFound } from "next/navigation";
@@ -95,39 +95,38 @@ async function createBlocksFromSessionTemplateAction(input: {
 async function loadBlockTemplatePageData(templateId: string) {
   const [
     templateResult,
-    exercisesResult,
     categoriesResult,
     stylesResult,
     unitTypesResult,
     profileResult,
-    sessionTemplatesResult,
-    sequencesResult,
+    exercisePageResult,
   ] = await Promise.all([
     getSessionTemplateById(templateId),
-    listExercises(),
     listCategories(),
     listStyles(),
     listUnitTypes(),
     getCoachProfileId(),
-    listSessionTemplates(),
-    listSequences(),
+    // The library panel's first page, fetched alongside so the panel
+    // doesn't have to request it after the page hydrates.
+    listExercisesPage({ page: 1, q: "", basesOnly: true, pageSize: PAGE_SIZE }),
   ]);
+
+  // Only the exercises this template uses (and their variant families): the
+  // library panel pages through the rest on demand, as do blocks/sequences.
+  const exercisesResult = templateResult.ok
+    ? await listExerciseFamiliesForBlocks(templateResult.data.blocks)
+    : null;
 
   return {
     template: templateResult,
-    exercises: exercisesResult.ok ? exercisesResult.data : [],
+    exercises: exercisesResult?.ok ? exercisesResult.data : [],
     categories: categoriesResult.ok ? categoriesResult.data : [],
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
     profileId: profileResult.ok ? profileResult.data : "",
-    // Excludes itself — dragging a template into its own editor would nest a
-    // copy of a template inside itself, which the Block Library has no
-    // concept of undoing (there's no "remove a nested template" affordance,
-    // just remove-block).
-    sessionTemplates: sessionTemplatesResult.ok
-      ? sessionTemplatesResult.data.filter((t) => t.id !== templateId)
-      : [],
-    sequences: sequencesResult.ok ? sequencesResult.data : [],
+    initialExercisePage: exercisePageResult.ok
+      ? exercisePageResult.data
+      : undefined,
   };
 }
 
@@ -144,8 +143,7 @@ export default async function BlockTemplateEditorPage({
     styles,
     unitTypes,
     profileId,
-    sessionTemplates,
-    sequences,
+    initialExercisePage,
   } = await loadBlockTemplatePageData(id);
 
   if (!templateResult.ok) notFound();
@@ -187,17 +185,20 @@ export default async function BlockTemplateEditorPage({
       <SessionViewShell
         session={sessionShape}
         exercises={exercises}
+        initialExercisePage={initialExercisePage}
         categories={categories}
         styles={styles}
         unitTypes={unitTypes}
-        sessionTemplates={sessionTemplates}
+        // Its Blocks tab leaves this template out: dragging a template into
+        // its own editor would nest a copy of it inside itself, which the
+        // Block Library has no way to undo.
+        excludeTemplateId={template.id}
         createBlockAction={createBlockAction}
         updateBlockAction={updateBlockTemplateAction}
         deleteBlockAction={deleteBlockTemplateAction}
         reorderBlocksAction={reorderBlockTemplatesAction}
         addExerciseToBlockAction={addExerciseToBlockAction}
         addSequenceToBlockAction={addSequenceToBlockAction}
-        sequences={sequences}
         createSequenceAction={createSequenceAction}
         updateBlockExerciseAction={updateBlockTemplateExerciseAction}
         removeExerciseFromBlockAction={removeExerciseFromBlockTemplateAction}

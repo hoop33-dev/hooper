@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useToast } from "../ui/Toast";
 import { SaveAsTemplatePopover } from "./SaveAsTemplatePopover";
+import { invalidateLibrary } from "./library/libraryStore";
 
 type ActionResult = { ok: boolean; error?: string };
 
@@ -21,6 +22,7 @@ export function SaveSessionAsTemplateButton({
   async function handleSave(name: string) {
     const result = await saveAction(name);
     if (result.ok) {
+      invalidateLibrary("blocks");
       setOpen(false);
       showSuccess(`Saved "${name}" to the Block Library.`);
     } else {

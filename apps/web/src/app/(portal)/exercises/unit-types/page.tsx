@@ -1,7 +1,7 @@
 import { UnitTypeManagerShell } from "@/src/components/portal/exercises/UnitTypeManagerShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import { listCatalogExerciseRefs } from "@/src/services/exercise.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
 import {
   createUnitTypeAction,
@@ -12,7 +12,7 @@ import {
 export default async function UnitTypesPage() {
   const [unitTypesResult, exercisesResult, profileResult] = await Promise.all([
     listUnitTypes(),
-    listExercises(),
+    listCatalogExerciseRefs(),
     getCoachProfileId(),
   ]);
 

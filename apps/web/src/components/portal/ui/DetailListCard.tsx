@@ -127,6 +127,7 @@ export function DetailRow({
       {href ? (
         <AppLink
           href={href}
+          prefetchOnIntent
           className="flex min-w-0 flex-1 items-center gap-3 after:absolute after:inset-0">
           {body}
         </AppLink>

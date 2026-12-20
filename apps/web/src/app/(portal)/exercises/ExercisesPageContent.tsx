@@ -2,12 +2,24 @@ import { ExerciseLibraryShell } from "@/src/components/portal/exercises/Exercise
 import { ExerciseLibrarySkeleton } from "@/src/components/portal/exercises/ExerciseLibrarySkeleton";
 import type { ExerciseFormData } from "@/src/components/portal/exercises/ExerciseModal";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import {
+  emptyPage,
+  firstParam,
+  PAGE_SIZE,
+  parseListParams,
+  pastEndRedirect,
+  type SearchParams,
+} from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import {
+  getExerciseWithVariants,
+  listBaseExerciseOptions,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   createExerciseAction,
@@ -25,8 +37,10 @@ import { createUnitTypeAction } from "./unit-types/actions";
  * stays in sync with whichever exercise's modal is open. */
 export function ExercisesPageContent({
   editExerciseId,
+  searchParams,
 }: {
   editExerciseId?: string;
+  searchParams: SearchParams;
 }) {
   return (
     <div className="flex h-full flex-col overflow-hidden">
@@ -35,7 +49,10 @@ export function ExercisesPageContent({
         subtitle="Create and manage exercises for your training programs"
       />
       <Suspense fallback={<ExerciseLibrarySkeleton />}>
-        <ExerciseLibraryData editExerciseId={editExerciseId} />
+        <ExerciseLibraryData
+          editExerciseId={editExerciseId}
+          searchParams={searchParams}
+        />
       </Suspense>
     </div>
   );
@@ -43,32 +60,52 @@ export function ExercisesPageContent({
 
 async function ExerciseLibraryData({
   editExerciseId,
+  searchParams,
 }: {
   editExerciseId?: string;
+  searchParams: SearchParams;
 }) {
+  const params = parseListParams(searchParams);
+  const categoryId = firstParam(searchParams, "category");
   const [
     exercisesResult,
     categoriesResult,
     stylesResult,
     unitTypesResult,
     profileResult,
+    baseOptionsResult,
+    editResult,
   ] = await Promise.all([
-    listExercises(),
+    listExercisesPage({ ...params, categoryId }),
     listCategories(),
     listStyles(),
     listUnitTypes(),
     getCoachProfileId(),
+    listBaseExerciseOptions(),
+    editExerciseId ? getExerciseWithVariants(editExerciseId) : null,
   ]);
 
-  const exercises = exercisesResult.ok ? exercisesResult.data : [];
+  const page = exercisesResult.ok
+    ? exercisesResult.data
+    : emptyPage<never>(params.page, PAGE_SIZE);
   const categories = categoriesResult.ok ? categoriesResult.data : [];
   const styles = stylesResult.ok ? stylesResult.data : [];
   const unitTypes = unitTypesResult.ok ? unitTypesResult.data : [];
   const profileId = profileResult.ok ? profileResult.data : "";
+  const baseExerciseOptions = baseOptionsResult.ok
+    ? baseOptionsResult.data
+    : [];
+  const editExercise = editResult?.ok ? editResult.data : null;
 
-  if (editExerciseId && !exercises.some((ex) => ex.id === editExerciseId)) {
-    notFound();
-  }
+  // The deep-linked exercise may be on any page, so it's looked up by id.
+  if (editExerciseId && !editExercise) notFound();
+
+  const outOfRange = pastEndRedirect(
+    editExerciseId ? `/exercises/${editExerciseId}` : "/exercises",
+    searchParams,
+    page,
+  );
+  if (outOfRange) redirect(outOfRange);
 
   async function wrappedCreate(data: ExerciseFormData) {
     "use server";
@@ -77,13 +114,16 @@ async function ExerciseLibraryData({
 
   return (
     <ExerciseLibraryShell
-      exercises={exercises}
+      page={page}
+      q={params.q}
+      categoryId={categoryId}
+      editExercise={editExercise}
+      baseExerciseOptions={baseExerciseOptions}
+      loadError={exercisesResult.ok ? null : exercisesResult.error}
       categories={categories}
       styles={styles}
       unitTypes={unitTypes}
       profileId={profileId}
-      searchQuery=""
-      selectedCategoryId=""
       createAction={wrappedCreate}
       updateAction={updateExerciseAction}
       deleteAction={deleteExerciseAction}

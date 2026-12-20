@@ -8,11 +8,12 @@ import {
   DropdownTrigger,
   useDropdown,
 } from "@/src/components/portal/ui/Dropdown";
-import type { ExerciseWithDetails } from "@hooper/db";
+import type { ExerciseOption } from "@/src/services/exercise.service";
+
 import { useState } from "react";
 
 interface ParentExerciseSelectProps {
-  baseExercises: ExerciseWithDetails[];
+  baseExercises: ExerciseOption[];
   value: string;
   onChange: (id: string) => void;
   /** True when the exercise being edited already has variants pointing at

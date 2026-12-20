@@ -5,8 +5,12 @@ import { ProgramDetailActions } from "@/src/components/portal/programs/ProgramDe
 import { ProgramHeaderCollapseProvider } from "@/src/components/portal/programs/ProgramHeaderCollapseContext";
 import { ShortcutsButton } from "@/src/components/portal/programs/ShortcutsButton";
 import { ProgramCanvasSkeleton } from "@/src/components/portal/ui/CanvasSkeleton";
+import { TRAY_PAGE_SIZE } from "@/src/lib/pagination";
 import { getCoachProfile } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import {
+  listExerciseFamiliesForBlocks,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { listForms } from "@/src/services/form.service";
@@ -14,8 +18,6 @@ import {
   getProgramById,
   getProgramHeader,
 } from "@/src/services/program.service";
-import { listSequences } from "@/src/services/sequence.service";
-import { listSessionTemplates } from "@/src/services/sessionTemplate.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
 import type { FormSummary, ProgramRow } from "@hooper/db";
 import { notFound } from "next/navigation";
@@ -70,36 +72,45 @@ import {
 async function loadProgramCanvasPageData(id: string) {
   const [
     programResult,
-    exercisesResult,
     categoriesResult,
     stylesResult,
     unitTypesResult,
     profileResult,
-    sessionTemplatesResult,
-    sequencesResult,
+    exercisePageResult,
   ] = await Promise.all([
     getProgramById(id),
-    listExercises(),
     listCategories(),
     listStyles(),
     listUnitTypes(),
     getCoachProfile(),
-    listSessionTemplates(),
-    listSequences(),
+    // The tray's first page, fetched alongside the program so the tray
+    // doesn't have to request it after the page hydrates.
+    listExercisesPage({
+      page: 1,
+      q: "",
+      basesOnly: true,
+      pageSize: TRAY_PAGE_SIZE,
+    }),
   ]);
+
+  // Only the exercises this program uses (and their variant families): the
+  // library tray pages through the rest on demand, as do blocks/sequences.
+  const exercisesResult = programResult.ok
+    ? await listExerciseFamiliesForBlocks(
+        programResult.data.sessions.flatMap((s) => s.blocks),
+      )
+    : null;
 
   return {
     program: programResult,
-    exercises: exercisesResult.ok ? exercisesResult.data : [],
+    exercises: exercisesResult?.ok ? exercisesResult.data : [],
     categories: categoriesResult.ok ? categoriesResult.data : [],
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
     profileId: profileResult.ok ? profileResult.data.id : "",
-    sessionTemplates: sessionTemplatesResult.ok
-      ? sessionTemplatesResult.data
-      : [],
-
-    sequences: sequencesResult.ok ? sequencesResult.data : [],
+    initialExercisePage: exercisePageResult.ok
+      ? exercisePageResult.data
+      : undefined,
   };
 }
 
@@ -145,8 +156,11 @@ export default async function ProgramCanvasPage({
 }) {
   const { id } = await params;
 
-  // Critical path: enough to render (and 404) the header immediately. The
-  // session tree — the expensive part — streams in behind <Suspense>.
+  // Start the session tree now so it loads alongside the header rather than
+  // after it; it streams in behind <Suspense> when ready.
+  const canvasData = loadProgramCanvasPageData(id);
+
+  // Critical path: enough to render (and 404) the header immediately.
   const [headerResult, formsResult, profileResult] = await Promise.all([
     getProgramHeader(id),
     listForms(),
@@ -171,14 +185,18 @@ export default async function ProgramCanvasPage({
           coachName={coachName}
         />
         <Suspense fallback={<ProgramCanvasSkeleton />}>
-          <ProgramCanvasData id={id} />
+          <ProgramCanvasData data={canvasData} />
         </Suspense>
       </div>
     </ProgramHeaderCollapseProvider>
   );
 }
 
-async function ProgramCanvasData({ id }: { id: string }) {
+async function ProgramCanvasData({
+  data,
+}: {
+  data: ReturnType<typeof loadProgramCanvasPageData>;
+}) {
   const {
     program: programResult,
     exercises,
@@ -186,9 +204,8 @@ async function ProgramCanvasData({ id }: { id: string }) {
     styles,
     unitTypes,
     profileId,
-    sessionTemplates,
-    sequences,
-  } = await loadProgramCanvasPageData(id);
+    initialExercisePage,
+  } = await data;
 
   if (!programResult.ok) notFound();
 
@@ -211,10 +228,10 @@ async function ProgramCanvasData({ id }: { id: string }) {
     <ProgramCanvasShell
       program={programResult.data}
       exercises={exercises}
+      initialExercisePage={initialExercisePage}
       categories={categories}
       styles={styles}
       unitTypes={unitTypes}
-      sessionTemplates={sessionTemplates}
       createSessionAction={createSessionAction}
       updateSessionNameAction={updateSessionNameAction}
       deleteSessionAction={deleteSessionAction}
@@ -227,7 +244,6 @@ async function ProgramCanvasData({ id }: { id: string }) {
       reorderBlocksAction={reorderBlocksAction}
       addExerciseToBlockAction={addExerciseToBlockAction}
       addSequenceToBlockAction={addSequenceToBlockAction}
-      sequences={sequences}
       createSequenceAction={createSequenceAction}
       updateBlockExerciseAction={updateBlockExerciseAction}
       removeExerciseFromBlockAction={removeExerciseFromBlockAction}

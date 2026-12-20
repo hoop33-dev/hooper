@@ -65,6 +65,7 @@ export function PackagesTable({ packages }: { packages: PackageSummary[] }) {
               <td className="py-3.5 pr-6">
                 <AppLink
                   href={`/packages/${pkg.slug}`}
+                  prefetchOnIntent
                   className="flex items-center gap-3 after:absolute after:inset-0 after:z-0">
                   <PackageTile size={36} />
                   <div className="min-w-0">

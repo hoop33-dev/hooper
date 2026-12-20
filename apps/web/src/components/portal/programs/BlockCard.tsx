@@ -401,7 +401,6 @@ interface BlockCardHeaderProps {
   onSaveAsTemplate?: () => void;
   onUpdateBlock?: (patch: BlockSettingsPatch) => void | Promise<void>;
   addExercise?: {
-    exercises: ExerciseWithDetails[];
     onAdd: (id: string) => void;
     /** Library sequence id, or none for a blank sequence. */
     onAddSequence?: (sequenceId?: string) => void;
@@ -487,7 +486,6 @@ function BlockCardHeaderActions({
       {addExercise && (
         <div onPointerDown={(e) => e.stopPropagation()}>
           <AddExercisePopover
-            exercises={addExercise.exercises}
             onAdd={addExercise.onAdd}
             onAddSequence={addExercise.onAddSequence}
           />
@@ -660,7 +658,7 @@ export function BlockCard({
         onUpdateBlock={onUpdateBlock}
         addExercise={
           !dense && exercises && onAddExercise
-            ? { exercises, onAdd: onAddExercise, onAddSequence }
+            ? { onAdd: onAddExercise, onAddSequence }
             : undefined
         }
       />

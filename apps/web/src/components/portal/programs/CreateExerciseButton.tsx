@@ -1,10 +1,10 @@
 "use client";
 
+import type { ExerciseOption } from "@/src/services/exercise.service";
 import type {
   ExerciseCategoryRow,
   ExerciseStyleRow,
   ExerciseVideoSource,
-  ExerciseWithDetails,
   UnitTypeRow,
 } from "@hooper/db";
 import { useRouter } from "next/navigation";
@@ -14,11 +14,14 @@ import {
   type ActionResult,
   type ExerciseFormData,
 } from "../exercises/ExerciseModal";
+import { invalidateLibrary, loadExerciseOptions } from "./library/libraryStore";
 
 interface CreateExerciseButtonProps {
   categories: ExerciseCategoryRow[];
   styles: ExerciseStyleRow[];
-  baseExercises: ExerciseWithDetails[];
+  /** The "variant of" options. Omitted in the editors: loaded when the
+   * modal opens, so the page never ships the whole library's names. */
+  baseExercises?: ExerciseOption[];
   profileId: string;
   createExerciseAction: (data: ExerciseFormData) => Promise<ActionResult>;
   updateExerciseAction: (
@@ -75,6 +78,7 @@ export function CreateExerciseButton({
   onPendingChange,
 }: CreateExerciseButtonProps) {
   const [open, setOpen] = useState(false);
+  const [loadedOptions, setLoadedOptions] = useState<ExerciseOption[]>([]);
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -82,8 +86,23 @@ export function CreateExerciseButton({
     onPendingChange?.(isPending);
   }, [isPending, onPendingChange]);
 
+  function handleOpen() {
+    setOpen(true);
+    if (!baseExercises) void loadOptions();
+  }
+
+  async function loadOptions() {
+    try {
+      setLoadedOptions(await loadExerciseOptions());
+    } catch {
+      setLoadedOptions([]);
+    }
+  }
+
   function handleSaved() {
     setOpen(false);
+    // The editors' paged pickers refetch so the new exercise shows up.
+    invalidateLibrary("exercises");
     startTransition(() => {
       router.refresh();
     });
@@ -93,7 +112,7 @@ export function CreateExerciseButton({
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={handleOpen}
         className={
           className ??
           "border-portal-border text-portal-text2 hover:bg-portal-bg hover:text-portal-text1 h-8 w-full flex-shrink-0 rounded-lg border border-dashed text-xs font-semibold"
@@ -106,7 +125,7 @@ export function CreateExerciseButton({
           categories={categories}
           styles={styles}
           unitTypes={unitTypes}
-          baseExercises={baseExercises}
+          baseExercises={baseExercises ?? loadedOptions}
           profileId={profileId}
           onSave={handleSaved}
           onClose={() => setOpen(false)}

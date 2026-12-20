@@ -1,13 +1,14 @@
 "use client";
 
-import type { ExerciseWithDetails, UnitTypeRow } from "@hooper/db";
+import type { CatalogExerciseRef } from "@/src/services/exercise.service";
+import type { UnitTypeRow } from "@hooper/db";
 import { useState } from "react";
 import { UnitTypeDetailPanel } from "./UnitTypeDetailPanel";
 import { UnitTypeSidebar } from "./UnitTypeSidebar";
 
 interface UnitTypeManagerShellProps {
   initialUnitTypes: UnitTypeRow[];
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   initialSelectedId?: string;
   createAction: (data: {
     name: string;
@@ -41,8 +42,7 @@ export function UnitTypeManagerShell({
     initialSelectedId ? "view" : "blank",
   );
 
-  const selectedUnitType =
-    unitTypes.find((u) => u.id === selectedId) ?? null;
+  const selectedUnitType = unitTypes.find((u) => u.id === selectedId) ?? null;
 
   function handleSelect(id: string) {
     setSelectedId(id);

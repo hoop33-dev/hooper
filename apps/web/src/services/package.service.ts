@@ -1,4 +1,13 @@
 import type { PackageBuyerCounts, PackagePricing } from "@/src/lib/packages";
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  searchWords,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -69,12 +78,75 @@ export type UpdatePackageInput = Partial<PackagePricing> & { name?: string };
  * database, so it's one row per package rather than per purchase. */
 async function activeBuyerCounts(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  packageIds?: string[],
 ): Promise<Result<Map<string, number>>> {
-  const { data, error } = await supabase
+  let query = supabase
     .from("package_buyer_counts")
     .select("package_id, active_buyers");
+  if (packageIds) query = query.in("package_id", packageIds);
+  const { data, error } = await query;
   if (error) return err(error.message);
   return ok(new Map((data ?? []).map((r) => [r.package_id, r.active_buyers])));
+}
+
+const PACKAGE_SUMMARY_SELECT =
+  "*, package_programs(programs(id, name)), package_coaches(profiles(id, first_name, last_name, username, avatar_url))";
+
+function toPackageSummary(
+  { package_programs, package_coaches, ...row }: PackageJoinRow,
+  activeBuyers: Map<string, number>,
+): PackageSummary {
+  return {
+    ...row,
+    programs: (package_programs ?? [])
+      .map((pp) => pp.programs)
+      .filter((p): p is AssignedProgramRef => p !== null),
+    coaches: coachesOf(package_coaches),
+    activeBuyers: activeBuyers.get(row.id) ?? 0,
+  };
+}
+
+/** One page of the Packages list, newest first. Buyer counts are read for
+ * the page's packages only. */
+export async function listPackagesPage({
+  page,
+  q,
+}: ListParams): Promise<Result<Page<PackageSummary>>> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("packages")
+          .select(PACKAGE_SUMMARY_SELECT, { count: "exact" });
+        if (q) query = query.or(ilikeAnyFilter(["name", "slug"], q));
+        return query.order("created_at", { ascending: false }).order("id");
+      },
+      page,
+      PAGE_SIZE,
+    );
+    if (!result.ok) return err(result.error);
+    const raw = result.data.rows as unknown as PackageJoinRow[];
+    const counts = raw.length
+      ? await activeBuyerCounts(
+          supabase,
+          raw.map((r) => r.id),
+        )
+      : ok(new Map<string, number>());
+    // A secondary stat — list the packages without it rather than fail.
+    if (!counts.ok) {
+      console.error("Failed to load package buyer counts:", counts.error);
+    }
+    const activeBuyers = counts.ok ? counts.data : new Map<string, number>();
+    return ok(
+      mapPage(
+        result.data,
+        raw.map((row) => toPackageSummary(row, activeBuyers)),
+      ),
+    );
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
 }
 
 export async function listPackages(): Promise<Result<PackageSummary[]>> {
@@ -83,9 +155,7 @@ export async function listPackages(): Promise<Result<PackageSummary[]>> {
     const [{ data, error }, counts] = await Promise.all([
       supabase
         .from("packages")
-        .select(
-          `*, package_programs(programs(id, name)), package_coaches(profiles(${COACH_COLUMNS}))`,
-        )
+        .select(PACKAGE_SUMMARY_SELECT)
         .order("created_at", { ascending: false }),
       activeBuyerCounts(supabase),
     ]);
@@ -96,17 +166,43 @@ export async function listPackages(): Promise<Result<PackageSummary[]>> {
     }
     const activeBuyers = counts.ok ? counts.data : new Map<string, number>();
 
-    const rows = ((data ?? []) as unknown as PackageJoinRow[]).map(
-      ({ package_programs, package_coaches, ...row }) => ({
-        ...row,
-        programs: (package_programs ?? [])
-          .map((pp) => pp.programs)
-          .filter((p): p is AssignedProgramRef => p !== null),
-        coaches: coachesOf(package_coaches),
-        activeBuyers: activeBuyers.get(row.id) ?? 0,
-      }),
+    return ok(
+      ((data ?? []) as unknown as PackageJoinRow[]).map((row) =>
+        toPackageSummary(row, activeBuyers),
+      ),
     );
-    return ok(rows);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** One page of a package's buyers — active first, then newest. Every search
+ * word must match a first name, last name or username. */
+export async function listPackageBuyersPage(
+  slug: string,
+  { page, q }: ListParams,
+): Promise<Result<Page<PackageBuyerRow>>> {
+  try {
+    const supabase = await createClient();
+    return await fetchPage(
+      () => {
+        let query = supabase
+          .from("package_buyers")
+          .select("*", { count: "exact" })
+          .eq("package_slug", slug);
+        for (const word of searchWords(q)) {
+          query = query.or(
+            ilikeAnyFilter(["first_name", "last_name", "username"], word),
+          );
+        }
+        return query
+          .order("is_active", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("purchase_id");
+      },
+      page,
+      PAGE_SIZE,
+    );
   } catch (e) {
     return err(toErrorMessage(e));
   }

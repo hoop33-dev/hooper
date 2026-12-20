@@ -5,6 +5,7 @@ export default function ProgramsLoading() {
   return (
     <PageSkeleton
       toolbar
+      pager
       toolbarFilter
       title="Programs"
       subtitle="Create and manage training programs for your athletes">

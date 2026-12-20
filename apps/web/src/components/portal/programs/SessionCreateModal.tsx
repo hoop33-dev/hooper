@@ -1,11 +1,21 @@
 "use client";
 
-import type { SessionRow, SessionTemplateSummary } from "@hooper/db";
+import { cn } from "@/src/lib/cn";
+import { PAGE_SIZE } from "@/src/lib/pagination";
+import type { SessionRow } from "@hooper/db";
 import { useState } from "react";
+import { XIcon } from "../ui/icons";
 import { PortalButton } from "../ui/PortalButton";
 import { PortalInput } from "../ui/PortalInput";
-import { XIcon } from "../ui/icons";
 import { useModalDismiss } from "../ui/useModalDismiss";
+import { useLibraryPicker, type LibraryPicker } from "./library/libraryStore";
+import {
+  pickerBodyClass,
+  PickerBusyBar,
+  PickerCount,
+  PickerPageJump,
+  PickerStatus,
+} from "./library/PickerChrome";
 
 export type SessionCreateData =
   | { mode: "blank"; name: string; week_number: number }
@@ -15,7 +25,6 @@ export type SessionCreateData =
 interface SessionCreateModalProps {
   weekNumber: number;
   existingSessions: SessionRow[];
-  sessionTemplates?: SessionTemplateSummary[];
   /** Set when opened by dropping a library exercise on the "+ Add session"
    * zone — locks the modal to a plain named session (blank mode is the only
    * one that makes sense once an exercise is already picked) and shows what
@@ -94,16 +103,20 @@ function CopySourceList({
   );
 }
 
+/** Block Library templates to start from: searchable, 25 a page (fetched
+ * only while this mode is showing). */
 function TemplateSourceList({
-  templates,
   templateId,
   onSelect,
 }: {
-  templates: SessionTemplateSummary[];
   templateId: string | null;
   onSelect: (id: string) => void;
 }) {
-  if (templates.length === 0) {
+  const [search, setSearch] = useState("");
+  const picker = useLibraryPicker("blocks", { search, size: PAGE_SIZE });
+  const anyPicker = picker as LibraryPicker<unknown>;
+
+  if (picker.data && picker.total === 0 && !picker.q && !search) {
     return (
       <div className="border-portal-border text-portal-text3 rounded-lg border p-3 text-center text-xs">
         No saved templates yet — save a block or session from a program first
@@ -111,23 +124,51 @@ function TemplateSourceList({
     );
   }
   return (
-    <div className="border-portal-border max-h-40 overflow-y-auto rounded-lg border">
-      {templates.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          onClick={() => onSelect(t.id)}
-          className={`border-portal-border flex w-full items-center gap-2 border-b px-3 py-2 text-left last:border-b-0 ${
-            templateId === t.id ? "bg-portal-orange-soft" : ""
-          }`}>
-          <span className="text-portal-text1 text-xs font-semibold">
-            {t.name}
-          </span>
-          <span className="text-portal-text3 ml-auto flex-shrink-0 text-[10px]">
-            {t.blocks.length === 1 ? "1 block" : `${t.blocks.length} blocks`}
-          </span>
-        </button>
-      ))}
+    <div className="flex flex-col gap-2">
+      <input
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search templates…"
+        className="border-portal-border bg-portal-bg text-portal-text1 focus:border-portal-orange h-8 w-full rounded-lg border px-2.5 text-xs outline-none"
+      />
+      <div className="border-portal-border relative max-h-48 overflow-y-auto rounded-lg border">
+        <PickerBusyBar picker={anyPicker} />
+        <PickerStatus
+          picker={anyPicker}
+          empty="No saved templates yet"
+          onClearSearch={() => setSearch("")}
+        />
+        {!picker.data && !picker.error && (
+          <div className="text-portal-text3 p-3 text-center text-xs">
+            Loading…
+          </div>
+        )}
+        <div className={pickerBodyClass(anyPicker)}>
+          {picker.rows.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onSelect(t.id)}
+              className={cn(
+                "border-portal-border flex w-full items-center gap-2 border-b px-3 py-2 text-left last:border-b-0",
+                templateId === t.id && "bg-portal-orange-soft",
+              )}>
+              <span className="text-portal-text1 text-xs font-semibold">
+                {t.name}
+              </span>
+              <span className="text-portal-text3 ml-auto flex-shrink-0 text-[10px]">
+                {t.blocks.length === 1
+                  ? "1 block"
+                  : `${t.blocks.length} blocks`}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-2 text-xs text-[#5E585A] tabular-nums">
+        <PickerCount picker={anyPicker} />
+        <PickerPageJump picker={anyPicker} onPage={picker.setPage} />
+      </div>
     </div>
   );
 }
@@ -167,7 +208,6 @@ interface ModalBodyProps {
   existingSessions: SessionRow[];
   sourceId: string | null;
   onSourceId: (id: string) => void;
-  sessionTemplates: SessionTemplateSummary[];
   templateId: string | null;
   onTemplateId: (id: string) => void;
   seedExerciseName?: string;
@@ -181,7 +221,6 @@ function ModalBody({
   existingSessions,
   sourceId,
   onSourceId,
-  sessionTemplates,
   templateId,
   onTemplateId,
   seedExerciseName,
@@ -248,11 +287,7 @@ function ModalBody({
         />
       )}
       {mode === "template" && (
-        <TemplateSourceList
-          templates={sessionTemplates}
-          templateId={templateId}
-          onSelect={onTemplateId}
-        />
+        <TemplateSourceList templateId={templateId} onSelect={onTemplateId} />
       )}
     </div>
   );
@@ -261,7 +296,6 @@ function ModalBody({
 export function SessionCreateModal({
   weekNumber,
   existingSessions,
-  sessionTemplates = [],
   seedExerciseName,
   onClose,
   onCreate,
@@ -319,7 +353,6 @@ export function SessionCreateModal({
           existingSessions={existingSessions}
           sourceId={sourceId}
           onSourceId={setSourceId}
-          sessionTemplates={sessionTemplates}
           templateId={templateId}
           onTemplateId={setTemplateId}
           seedExerciseName={seedExerciseName}

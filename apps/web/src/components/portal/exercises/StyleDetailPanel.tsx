@@ -1,6 +1,7 @@
 "use client";
 
-import type { ExerciseStyleRow, ExerciseWithDetails } from "@hooper/db";
+import type { CatalogExerciseRef } from "@/src/services/exercise.service";
+import type { ExerciseStyleRow } from "@hooper/db";
 import { useState } from "react";
 import { InlineConfirmBar } from "../ui/InlineConfirmBar";
 import { PortalButton } from "../ui/PortalButton";
@@ -8,7 +9,7 @@ import { PortalInput, PortalTextarea } from "../ui/PortalInput";
 
 interface StyleDetailPanelProps {
   style: ExerciseStyleRow | null;
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   mode: "blank" | "view" | "create";
   onCreate: (data: { name: string; description: string }) => Promise<void>;
   onUpdate: (
@@ -110,7 +111,7 @@ function StyleForm({
   );
 }
 
-function ExerciseListItem({ exercise }: { exercise: ExerciseWithDetails }) {
+function ExerciseListItem({ exercise }: { exercise: CatalogExerciseRef }) {
   return (
     <div className="hover:bg-portal-bg flex items-center gap-3 rounded-lg px-3 py-2.5">
       <div className="bg-portal-orange-soft flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg">

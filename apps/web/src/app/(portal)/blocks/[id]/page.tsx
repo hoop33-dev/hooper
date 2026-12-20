@@ -1,12 +1,16 @@
 import type { ExerciseFormData } from "@/src/components/portal/exercises/ExerciseModal";
 import { SessionViewShell } from "@/src/components/portal/programs/SessionViewShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import { PAGE_SIZE } from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
 import type {
   AddExerciseToBlockInput,
   CreateBlockInput,
 } from "@/src/services/block.service";
-import { listExerciseFamiliesForBlocks } from "@/src/services/exercise.service";
+import {
+  listExerciseFamiliesForBlocks,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { getSessionTemplateById } from "@/src/services/sessionTemplate.service";
@@ -95,12 +99,16 @@ async function loadBlockTemplatePageData(templateId: string) {
     stylesResult,
     unitTypesResult,
     profileResult,
+    exercisePageResult,
   ] = await Promise.all([
     getSessionTemplateById(templateId),
     listCategories(),
     listStyles(),
     listUnitTypes(),
     getCoachProfileId(),
+    // The library panel's first page, fetched alongside so the panel
+    // doesn't have to request it after the page hydrates.
+    listExercisesPage({ page: 1, q: "", basesOnly: true, pageSize: PAGE_SIZE }),
   ]);
 
   // Only the exercises this template uses (and their variant families): the
@@ -116,6 +124,9 @@ async function loadBlockTemplatePageData(templateId: string) {
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
     profileId: profileResult.ok ? profileResult.data : "",
+    initialExercisePage: exercisePageResult.ok
+      ? exercisePageResult.data
+      : undefined,
   };
 }
 
@@ -132,6 +143,7 @@ export default async function BlockTemplateEditorPage({
     styles,
     unitTypes,
     profileId,
+    initialExercisePage,
   } = await loadBlockTemplatePageData(id);
 
   if (!templateResult.ok) notFound();
@@ -173,6 +185,7 @@ export default async function BlockTemplateEditorPage({
       <SessionViewShell
         session={sessionShape}
         exercises={exercises}
+        initialExercisePage={initialExercisePage}
         categories={categories}
         styles={styles}
         unitTypes={unitTypes}

@@ -45,7 +45,13 @@ export type LibraryQuery = {
 
 const PAGE_TTL_MS = 60_000;
 
-type PageEntry = { at: number; promise: Promise<Page<unknown>> };
+type PageEntry = {
+  at: number;
+  promise: Promise<Page<unknown>>;
+  /** Set once the page has arrived, so a picker can show it on its very
+   * first render instead of flashing a loading state. */
+  value?: Page<unknown>;
+};
 const pageCache = new Map<string, PageEntry>();
 const known: { [K in LibraryKind]: Map<string, RowOf[K]> } = {
   exercises: new Map(),
@@ -122,9 +128,58 @@ export function loadLibraryPage<K extends LibraryKind>(
   if (hit && Date.now() - hit.at < PAGE_TTL_MS) {
     return hit.promise as Promise<Page<RowOf[K]>>;
   }
-  const promise = fetchPageOnce(kind, key);
-  pageCache.set(key, { at: Date.now(), promise });
-  return promise;
+  const entry: PageEntry = {
+    at: Date.now(),
+    promise: fetchPageOnce(kind, key),
+  };
+  pageCache.set(key, entry);
+  return entry.promise as Promise<Page<RowOf[K]>>;
+}
+
+/** The page if it's already here and fresh, without fetching. */
+export function peekLibraryPage<K extends LibraryKind>(
+  kind: K,
+  query: LibraryQuery,
+): Page<RowOf[K]> | null {
+  const hit = pageCache.get(pageKey(kind, query));
+  if (!hit?.value || Date.now() - hit.at >= PAGE_TTL_MS) return null;
+  return hit.value as Page<RowOf[K]>;
+}
+
+/** Seeds the cache with a page the server already rendered (the editors'
+ * first library page), so the picker shows it without a request. Safe to
+ * call during render: it doesn't notify subscribers. */
+export function primeLibraryPage<K extends LibraryKind>(
+  kind: K,
+  query: LibraryQuery,
+  page: Page<RowOf[K]>,
+): void {
+  const key = pageKey(kind, query);
+  if (pageCache.get(key)?.value) return;
+  remember(kind, page.rows);
+  pageCache.set(key, {
+    at: Date.now(),
+    promise: Promise.resolve(page as Page<unknown>),
+    value: page as Page<unknown>,
+  });
+}
+
+/** Warms the page after this one, so "next" is instant. */
+function prefetchNext<K extends LibraryKind>(
+  kind: K,
+  query: LibraryQuery,
+  page: Page<RowOf[K]>,
+): void {
+  if (page.page * page.pageSize >= page.total) return;
+  const next = { ...query, page: page.page + 1 };
+  if (pageCache.has(pageKey(kind, next))) return;
+  void (async () => {
+    try {
+      await loadLibraryPage(kind, next);
+    } catch {
+      // A failed prefetch just means "next" fetches normally.
+    }
+  })();
 }
 
 async function fetchPageOnce<K extends LibraryKind>(
@@ -134,6 +189,8 @@ async function fetchPageOnce<K extends LibraryKind>(
   try {
     const page = await getJson<Page<RowOf[K]>>(`/api/library/${key}`);
     remember(kind, page.rows);
+    const entry = pageCache.get(key);
+    if (entry) entry.value = page as Page<unknown>;
     emit();
     return page;
   } catch (e) {
@@ -228,7 +285,9 @@ export function useLibraryPage<K extends LibraryKind>(
   query: LibraryQuery,
   enabled = true,
 ): LibraryPageState<RowOf[K]> {
-  const [data, setData] = useState<Page<RowOf[K]> | null>(null);
+  const [data, setData] = useState<Page<RowOf[K]> | null>(() =>
+    peekLibraryPage(kind, query),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
@@ -242,13 +301,23 @@ export function useLibraryPage<K extends LibraryKind>(
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    setLoading(true);
     setError(null);
+    const cached = peekLibraryPage(kind, query);
+    if (cached) {
+      // Already here (seeded by the server, prefetched, or seen before):
+      // show it straight away and just warm the next page.
+      setData(cached);
+      setLoading(false);
+      prefetchNext(kind, query, cached);
+      return;
+    }
+    setLoading(true);
     void (async () => {
       try {
         const page = await loadLibraryPage(kind, query);
         if (cancelled) return;
         setData(page);
+        prefetchNext(kind, query, page);
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : "Couldn't load the library.");

@@ -222,33 +222,84 @@ export async function listExercisesPage({
 }: ExercisePageOptions): Promise<Result<Page<ExerciseWithDetails>>> {
   try {
     const supabase = await createClient();
+    // The lookup tables are cached in-process, so starting them now keeps
+    // them off the critical path.
+    const lookups = Promise.all([
+      getExerciseCategoriesRaw(),
+      getExerciseStylesRaw(),
+      getUnitTypesRaw(),
+    ]);
     const categoryIds = categoryId
-      ? [
-          categoryId,
-          ...getDescendantIds(categoryId, await getExerciseCategoriesRaw()),
-        ]
+      ? [categoryId, ...getDescendantIds(categoryId, (await lookups)[0])]
       : null;
-    const { data, error } = await supabase
-      .rpc("search_exercise_ids", {
-        p_query: q,
-        p_category_ids: categoryIds,
-        p_bases_only: basesOnly,
-        p_limit: pageSize,
-        p_offset: (Math.max(1, page) - 1) * pageSize,
-      })
-      .single();
-    if (error) return err(error.message);
-    const { total, ids } = data as { total: number; ids: string[] };
+    const args = {
+      p_query: q,
+      p_category_ids: categoryIds,
+      p_bases_only: basesOnly,
+      p_limit: pageSize,
+      p_offset: (Math.max(1, page) - 1) * pageSize,
+    };
 
-    const loaded = await loadExercisesWithVariants(ids, ids);
-    if (!loaded.ok) return err(loaded.error);
-    const rows = ids
-      .map((id) => loaded.data.get(id))
-      .filter((ex): ex is ExerciseWithDetails => ex !== undefined);
-    return ok({ rows, total, page, pageSize });
+    // One round-trip: the ranked ids, the total and the rows (with their
+    // variants) together.
+    const { data, error } = await supabase.rpc("search_exercises_page", args);
+    if (error && error.code !== FUNCTION_NOT_FOUND) return err(error.message);
+    if (error) return listExercisesPageTwoStep(args, page, pageSize);
+
+    const { total, ids, rows } = data as {
+      total: number;
+      ids: string[];
+      rows: RawExercise[];
+    };
+    const [allCategories, allStyles, allUnitTypes] = await lookups;
+    const byId = new Map(
+      withVariants(
+        rows.map((raw) =>
+          toExerciseWithDetails(raw, allCategories, allStyles, allUnitTypes),
+        ),
+      ).map((ex) => [ex.id, ex]),
+    );
+    return ok({ rows: pickInOrder(ids, byId), total, page, pageSize });
   } catch (e) {
     return err(toErrorMessage(e));
   }
+}
+
+/** PostgREST's "function not found" — `search_exercises_page` isn't in this
+ * database yet (its migration hasn't been applied). */
+const FUNCTION_NOT_FOUND = "PGRST202";
+
+function pickInOrder(
+  ids: string[],
+  byId: Map<string, ExerciseWithDetails>,
+): ExerciseWithDetails[] {
+  return ids
+    .map((id) => byId.get(id))
+    .filter((ex): ex is ExerciseWithDetails => ex !== undefined);
+}
+
+/** The pre-`search_exercises_page` path: ranked ids first, then the rows.
+ * Kept as a fallback so the app works before that migration is applied. */
+async function listExercisesPageTwoStep(
+  args: {
+    p_query: string;
+    p_category_ids: string[] | null;
+    p_bases_only: boolean;
+    p_limit: number;
+    p_offset: number;
+  },
+  page: number,
+  pageSize: number,
+): Promise<Result<Page<ExerciseWithDetails>>> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .rpc("search_exercise_ids", args)
+    .single();
+  if (error) return err(error.message);
+  const { total, ids } = data as { total: number; ids: string[] };
+  const loaded = await loadExercisesWithVariants(ids, ids);
+  if (!loaded.ok) return err(loaded.error);
+  return ok({ rows: pickInOrder(ids, loaded.data), total, page, pageSize });
 }
 
 /** One exercise with its variants — the `/exercises/[id]` deep link, which
@@ -265,45 +316,39 @@ export async function getExerciseWithVariants(
   }
 }
 
+/** The variant families of every exercise placed in these blocks — what an
+ * editor page seeds its exercise lookup with instead of the whole library
+ * (the library picker pages in the rest). Bounded by the program's size. */
 /**
  * The exercises a program / session / block already uses, plus each one's
  * whole family (its base and every sibling variant), so the editor's
  * measurement modal can offer variants without the full library loaded.
  */
-export async function listExerciseFamilies(
-  exerciseIds: string[],
+export async function listExerciseFamiliesForBlocks(
+  blocks: {
+    exercises: {
+      exercise: { id: string; parent_id: string | null } | null;
+    }[];
+  }[],
 ): Promise<Result<ExerciseWithDetails[]>> {
+  // The blocks already carry each placed exercise (with its parent_id), so
+  // the family bases are known without a lookup query.
+  const baseIds = [
+    ...new Set(
+      blocks.flatMap((b) =>
+        b.exercises.flatMap((e) =>
+          e.exercise ? [e.exercise.parent_id ?? e.exercise.id] : [],
+        ),
+      ),
+    ),
+  ];
   try {
-    const ids = [...new Set(exerciseIds)];
-    if (ids.length === 0) return ok([]);
-    const supabase = await createClient();
-    const { data, error } = await supabase
-      .from("exercises")
-      .select("id, parent_id")
-      .in("id", ids);
-    if (error) return err(error.message);
-    const baseIds = [
-      ...new Set((data ?? []).map((row) => row.parent_id ?? row.id)),
-    ];
     const loaded = await loadExercisesWithVariants(baseIds, baseIds);
     if (!loaded.ok) return err(loaded.error);
     return ok([...loaded.data.values()]);
   } catch (e) {
     return err(toErrorMessage(e));
   }
-}
-
-/** The variant families of every exercise placed in these blocks — what an
- * editor page seeds its exercise lookup with instead of the whole library
- * (the library picker pages in the rest). Bounded by the program's size. */
-export function listExerciseFamiliesForBlocks(
-  blocks: { exercises: { exercise_id: string | null }[] }[],
-): Promise<Result<ExerciseWithDetails[]>> {
-  return listExerciseFamilies(
-    blocks.flatMap((b) =>
-      b.exercises.flatMap((e) => (e.exercise_id ? [e.exercise_id] : [])),
-    ),
-  );
 }
 
 export type ExerciseOption = Pick<ExerciseRow, "id" | "name">;

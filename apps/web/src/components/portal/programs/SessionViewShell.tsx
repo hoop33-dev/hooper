@@ -1,6 +1,6 @@
 "use client";
 
-import { PAGE_SIZE } from "@/src/lib/pagination";
+import { PAGE_SIZE, type Page } from "@/src/lib/pagination";
 import {
   isExercisePlacement,
   isSequencePlacement,
@@ -29,7 +29,7 @@ import { DragIndicatorContext } from "./dnd/DragIndicatorContext";
 import { DragPreviewOverlay } from "./dnd/DragPreviewOverlay";
 import { keepGhostUnderCursor } from "./dnd/keepGhostUnderCursor";
 import type { CreateExerciseActions } from "./exerciseActionsProps";
-import { useKnownLibraryRows } from "./library/libraryStore";
+import { primeLibraryPage, useKnownLibraryRows } from "./library/libraryStore";
 import {
   useEditorLibraryPickers,
   type EditorLibraryPickers,
@@ -54,6 +54,9 @@ interface SessionViewShellProps
   sessionTemplates?: SessionTemplateSummary[];
   /** Sequences already known to the page; more are paged in by the picker. */
   sequences?: LibrarySequenceWithDetails[];
+  /** The library's first exercise page, rendered with the page so the
+   * picker shows it without a request of its own. */
+  initialExercisePage?: Page<ExerciseWithDetails>;
   /** The block editor's own template, left out of its Blocks tab. */
   excludeTemplateId?: string;
   createSequenceAction?: (
@@ -347,6 +350,7 @@ export function SessionViewShell({
   unitTypes,
   sessionTemplates: templateSeed = EMPTY_TEMPLATES,
   excludeTemplateId,
+  initialExercisePage,
   profileId,
   createExerciseAction,
   updateExerciseAction,
@@ -359,6 +363,13 @@ export function SessionViewShell({
   createSequenceAction,
   ...actions
 }: SessionViewShellProps) {
+  if (initialExercisePage) {
+    primeLibraryPage(
+      "exercises",
+      { q: "", page: 1, size: PAGE_SIZE },
+      initialExercisePage,
+    );
+  }
   // Sequences only show where the page can actually place them.
   const withSequences = !!actions.addSequenceToBlockAction;
   // Everything the page knows: the server's seed plus every row a picker

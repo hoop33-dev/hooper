@@ -33,13 +33,6 @@ export async function GET(
   { params }: { params: Promise<{ kind: string }> },
 ) {
   const { kind } = await params;
-  const profile = await getCoachProfile();
-  if (!profile.ok) {
-    return NextResponse.json(
-      { error: "Not signed in as a coach." },
-      { status: 403 },
-    );
-  }
 
   const sp = request.nextUrl.searchParams;
   const page = parsePage(sp.get("page"));
@@ -49,9 +42,19 @@ export async function GET(
     Math.max(1, Number.parseInt(sp.get("size") ?? "", 10) || PAGE_SIZE),
   );
 
-  const result = await load(kind, { page, q, size, sp });
-  if (!result) {
+  const pending = load(kind, { page, q, size, sp });
+  if (!pending) {
     return NextResponse.json({ error: "Unknown library." }, { status: 404 });
+  }
+  // The coach check and the query run side by side: RLS already limits what
+  // the query can see, and nothing is sent unless the check passes. Running
+  // them one after the other added a whole Supabase round-trip to every page.
+  const [profile, result] = await Promise.all([getCoachProfile(), pending]);
+  if (!profile.ok) {
+    return NextResponse.json(
+      { error: "Not signed in as a coach." },
+      { status: 403 },
+    );
   }
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: 500 });

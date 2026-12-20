@@ -43,7 +43,12 @@ export type UpdateProgramInput = {
 };
 
 type RawSession = SessionRow & { blocks: RawBlock[] };
-type RawProgram = ProgramRow & { sessions: RawSession[] };
+type EditorName = { first_name: string | null; last_name: string | null };
+type RawProgram = ProgramRow & {
+  sessions: RawSession[];
+  updater: EditorName | null;
+  creator: EditorName | null;
+};
 
 /** "First L." — short enough to sit at the end of the week-tabs row without
  * crowding it. */
@@ -305,28 +310,26 @@ export async function getProgramById(
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("programs")
-      .select(`*, sessions(${SESSION_SELECT})`)
+      // The last editor's name rides along (embedded through both profile
+      // foreign keys) instead of costing a second round-trip afterwards.
+      .select(
+        `*, sessions(${SESSION_SELECT}), updater:profiles!programs_updated_by_fkey(first_name, last_name), creator:profiles!programs_created_by_fkey(first_name, last_name)`,
+      )
       .eq("id", id)
       .single();
 
     if (error) return err(error.message);
 
-    const raw = data as unknown as RawProgram;
+    const { updater, creator, ...raw } = data as unknown as RawProgram;
+    const editor = raw.updated_by ? updater : creator;
 
-    // The lookup tables are cached per-render (shared with listExercises /
-    // listStyles / listUnitTypes on the same page); the last-editor lookup
-    // runs in the same round-trip group rather than after it.
-    const [allCategories, allStyles, allUnitTypes, { data: editor }] =
-      await Promise.all([
-        getExerciseCategoriesRaw(),
-        getExerciseStylesRaw(),
-        getUnitTypesRaw(),
-        supabase
-          .from("profiles")
-          .select("first_name, last_name")
-          .eq("id", raw.updated_by ?? raw.created_by)
-          .single(),
-      ]);
+    // The lookup tables are cached in-process (shared with listExercises /
+    // listStyles / listUnitTypes on the same page).
+    const [allCategories, allStyles, allUnitTypes] = await Promise.all([
+      getExerciseCategoriesRaw(),
+      getExerciseStylesRaw(),
+      getUnitTypesRaw(),
+    ]);
 
     const sessions = [...raw.sessions]
       .sort((a, b) => a.week_number - b.week_number || a.position - b.position)

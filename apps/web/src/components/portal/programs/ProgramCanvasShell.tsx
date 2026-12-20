@@ -1,6 +1,6 @@
 "use client";
 
-import { TRAY_PAGE_SIZE } from "@/src/lib/pagination";
+import { TRAY_PAGE_SIZE, type Page } from "@/src/lib/pagination";
 import type { SequenceInput } from "@/src/services/sequence.service";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import type {
@@ -21,7 +21,7 @@ import { DragIndicatorContext } from "./dnd/DragIndicatorContext";
 import { DragPreviewOverlay } from "./dnd/DragPreviewOverlay";
 import { keepGhostUnderCursor } from "./dnd/keepGhostUnderCursor";
 import type { CreateExerciseActions } from "./exerciseActionsProps";
-import { useKnownLibraryRows } from "./library/libraryStore";
+import { primeLibraryPage, useKnownLibraryRows } from "./library/libraryStore";
 import {
   useEditorLibraryPickers,
   type EditorLibraryPickers,
@@ -49,6 +49,9 @@ interface ProgramCanvasShellProps
   sessionTemplates?: SessionTemplateSummary[];
   /** Sequences already known to the page; more are paged in by the tray. */
   sequences?: LibrarySequenceWithDetails[];
+  /** The library's first exercise page, rendered with the page so the
+   * picker shows it without a request of its own. */
+  initialExercisePage?: Page<ExerciseWithDetails>;
   createSequenceAction?: (
     input: SequenceInput,
   ) => Promise<{ ok: boolean; error?: string; id?: string }>;
@@ -479,8 +482,16 @@ export function ProgramCanvasShell({
   createSequenceAction,
   exercises: exerciseSeed,
   sessionTemplates: templateSeed = EMPTY_TEMPLATES,
+  initialExercisePage,
   ...props
 }: ProgramCanvasShellProps) {
+  if (initialExercisePage) {
+    primeLibraryPage(
+      "exercises",
+      { q: "", page: 1, size: TRAY_PAGE_SIZE },
+      initialExercisePage,
+    );
+  }
   // Everything the page knows: the server's seed plus every row the tray
   // has paged in, so drops, previews and variant options always resolve.
   const exercises = useKnownLibraryRows("exercises", exerciseSeed);

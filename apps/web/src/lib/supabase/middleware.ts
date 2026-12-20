@@ -52,10 +52,13 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  // IMPORTANT: do not run code between createServerClient and getUser().
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // IMPORTANT: do not run code between createServerClient and getClaims().
+  // getClaims() refreshes an expired session (writing the new cookies via
+  // setAll above) and verifies the JWT locally against the project's cached
+  // JWKS (the project signs with ES256), so unlike getUser() it costs no
+  // Supabase Auth round-trip on every request.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims?.sub ? claimsData.claims : null;
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname === LOGIN_PATH;

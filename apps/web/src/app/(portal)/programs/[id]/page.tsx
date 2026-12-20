@@ -5,8 +5,12 @@ import { ProgramDetailActions } from "@/src/components/portal/programs/ProgramDe
 import { ProgramHeaderCollapseProvider } from "@/src/components/portal/programs/ProgramHeaderCollapseContext";
 import { ShortcutsButton } from "@/src/components/portal/programs/ShortcutsButton";
 import { ProgramCanvasSkeleton } from "@/src/components/portal/ui/CanvasSkeleton";
+import { TRAY_PAGE_SIZE } from "@/src/lib/pagination";
 import { getCoachProfile } from "@/src/services/auth.service";
-import { listExerciseFamiliesForBlocks } from "@/src/services/exercise.service";
+import {
+  listExerciseFamiliesForBlocks,
+  listExercisesPage,
+} from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { listForms } from "@/src/services/form.service";
@@ -72,12 +76,21 @@ async function loadProgramCanvasPageData(id: string) {
     stylesResult,
     unitTypesResult,
     profileResult,
+    exercisePageResult,
   ] = await Promise.all([
     getProgramById(id),
     listCategories(),
     listStyles(),
     listUnitTypes(),
     getCoachProfile(),
+    // The tray's first page, fetched alongside the program so the tray
+    // doesn't have to request it after the page hydrates.
+    listExercisesPage({
+      page: 1,
+      q: "",
+      basesOnly: true,
+      pageSize: TRAY_PAGE_SIZE,
+    }),
   ]);
 
   // Only the exercises this program uses (and their variant families): the
@@ -95,6 +108,9 @@ async function loadProgramCanvasPageData(id: string) {
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
     profileId: profileResult.ok ? profileResult.data.id : "",
+    initialExercisePage: exercisePageResult.ok
+      ? exercisePageResult.data
+      : undefined,
   };
 }
 
@@ -140,8 +156,11 @@ export default async function ProgramCanvasPage({
 }) {
   const { id } = await params;
 
-  // Critical path: enough to render (and 404) the header immediately. The
-  // session tree — the expensive part — streams in behind <Suspense>.
+  // Start the session tree now so it loads alongside the header rather than
+  // after it; it streams in behind <Suspense> when ready.
+  const canvasData = loadProgramCanvasPageData(id);
+
+  // Critical path: enough to render (and 404) the header immediately.
   const [headerResult, formsResult, profileResult] = await Promise.all([
     getProgramHeader(id),
     listForms(),
@@ -166,14 +185,18 @@ export default async function ProgramCanvasPage({
           coachName={coachName}
         />
         <Suspense fallback={<ProgramCanvasSkeleton />}>
-          <ProgramCanvasData id={id} />
+          <ProgramCanvasData data={canvasData} />
         </Suspense>
       </div>
     </ProgramHeaderCollapseProvider>
   );
 }
 
-async function ProgramCanvasData({ id }: { id: string }) {
+async function ProgramCanvasData({
+  data,
+}: {
+  data: ReturnType<typeof loadProgramCanvasPageData>;
+}) {
   const {
     program: programResult,
     exercises,
@@ -181,7 +204,8 @@ async function ProgramCanvasData({ id }: { id: string }) {
     styles,
     unitTypes,
     profileId,
-  } = await loadProgramCanvasPageData(id);
+    initialExercisePage,
+  } = await data;
 
   if (!programResult.ok) notFound();
 
@@ -204,6 +228,7 @@ async function ProgramCanvasData({ id }: { id: string }) {
     <ProgramCanvasShell
       program={programResult.data}
       exercises={exercises}
+      initialExercisePage={initialExercisePage}
       categories={categories}
       styles={styles}
       unitTypes={unitTypes}

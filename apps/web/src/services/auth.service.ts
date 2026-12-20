@@ -89,22 +89,24 @@ export const getCoachProfile = cache(
     const authUserId = await getAuthUserId(supabase);
     if (!authUserId) return err("Not authenticated.");
 
+    // Profile and roles in one round-trip (roles embedded via the
+    // user_roles.profile_id foreign key).
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("id, first_name, last_name, username, avatar_url")
+      .select(
+        "id, first_name, last_name, username, avatar_url, user_roles(role)",
+      )
       .eq("auth_user_id", authUserId)
       .single();
 
     if (profileError || !profile) return err("Profile not found.");
 
-    const { data: roles } = await supabase
-      .from("user_roles")
-      .select("role")
-      .eq("profile_id", profile.id as string);
-
-    const isCoach = (roles ?? []).some(
-      (r: { role: string }) => r.role === "coach",
-    );
+    // The generated types don't model this relationship; the embed is real
+    // (the athletes list filters on it the same way).
+    const roles = (
+      profile as unknown as { user_roles?: { role: string }[] | null }
+    ).user_roles;
+    const isCoach = (roles ?? []).some((r) => r.role === "coach");
     if (!isCoach) return err("Not a coach.");
 
     return ok({

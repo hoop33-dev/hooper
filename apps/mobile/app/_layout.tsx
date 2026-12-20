@@ -9,6 +9,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/src/components/common/ErrorBoundary";
+import { LaunchOverlay } from "@/src/components/launch/LaunchOverlay";
 import {
   persistOptions,
   queryClient,
@@ -58,12 +59,6 @@ export default function RootLayout() {
 
   // Stale queries refresh when the app returns to the foreground.
   useEffect(() => subscribeAppFocus(), []);
-
-  useEffect(() => {
-    if (fontsLoaded || fontError) {
-      SplashScreen.hideAsync();
-    }
-  }, [fontsLoaded, fontError]);
 
   // Route guard
   useEffect(() => {
@@ -118,6 +113,14 @@ export default function RootLayout() {
   }, [status, segments, primaryRole, session]);
 
   const ready = (fontsLoaded || fontError) && status !== "loading";
+  // The native splash stays up until the app is ready; LaunchOverlay then
+  // takes its place and animates into wherever the launch lands.
+  const launchTarget =
+    status === "authenticated"
+      ? "app"
+      : status === "needs_verification"
+        ? "auth"
+        : "splash";
 
   // The query provider mounts straight away (not behind `ready`) so the
   // persisted cache is restoring from disk while fonts and auth load.
@@ -136,6 +139,7 @@ export default function RootLayout() {
                   contentStyle: { backgroundColor: "#1A1718" },
                 }}
               />
+              <LaunchOverlay target={launchTarget} />
             </SafeAreaProvider>
           </KeyboardProvider>
         ) : null}

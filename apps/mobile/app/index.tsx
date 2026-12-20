@@ -9,6 +9,7 @@ import { SignInSheet } from "@/src/components/auth/SignInSheet";
 import { SplashContent } from "@/src/components/auth/SplashContent";
 import { useSignInForm } from "@/src/hooks/useSignInForm";
 import { warmSignIn } from "@/src/services/auth.service";
+import { useLaunchStore } from "@/src/stores/launch.store";
 
 type Screen = "splash" | "signin";
 
@@ -35,6 +36,11 @@ export default function WelcomeScreen() {
   useEffect(() => {
     warmSignIn();
   }, []);
+
+  // On a cold launch, lets the launch screen know it can reveal (once the
+  // splash's logo is measured and the video is ready).
+  const markLaunchReady = useLaunchStore((s) => s.markReady);
+  useEffect(() => markLaunchReady("splash"), [markLaunchReady]);
 
   function go(next: Screen) {
     changed.current = true;

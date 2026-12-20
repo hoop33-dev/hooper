@@ -1,4 +1,7 @@
 import { Stack } from "expo-router";
+import { useEffect } from "react";
+
+import { useLaunchStore } from "@/src/stores/launch.store";
 
 // Drill-in screens use a quick cross-fade rather than a slide — the native
 // push (iOS default ~350ms; `slide_from_right` falls back to it there) felt
@@ -23,6 +26,10 @@ const PUSH_SCREENS = [
 ];
 
 export default function AppLayout() {
+  // On a cold launch, lets the launch screen know it can reveal.
+  const markReady = useLaunchStore((s) => s.markReady);
+  useEffect(() => markReady("app"), [markReady]);
+
   return (
     <Stack
       screenOptions={{

@@ -74,6 +74,7 @@ export function AthletesTable({ athletes }: AthletesTableProps) {
             <td className="py-3.5 pr-4">
               <AppLink
                 href={`/athletes/${athlete.id}`}
+                prefetchOnIntent
                 className="after:absolute after:inset-0 after:z-0">
                 <AthleteNameCell athlete={athlete} />
               </AppLink>

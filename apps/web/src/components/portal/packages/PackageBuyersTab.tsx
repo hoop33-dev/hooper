@@ -80,6 +80,7 @@ function BuyersTable({
             <td className="py-3.5 pr-6">
               <AppLink
                 href={`/athletes/${b.profile_id}`}
+                prefetchOnIntent
                 className="flex items-center gap-3 after:absolute after:inset-0 after:z-0">
                 <AthleteAvatar profile={b} size={36} />
                 <div className="min-w-0">
@@ -185,6 +186,7 @@ export function PackageBuyersTab({
           q={q}
           busy={list.isPending}
           onPage={list.setPage}
+          onIntent={list.prefetchPage}
         />
       )}
     </div>

@@ -3,6 +3,7 @@
 import { cn } from "@/src/lib/cn";
 import { normalizeQuery, type Page } from "@/src/lib/pagination";
 import { useReportNavPending } from "@hooper/shared/next";
+import { PrefetchKind } from "next/dist/client/components/router-reducer/router-reducer-types";
 import { usePathname, useRouter } from "next/navigation";
 import {
   useEffect,
@@ -48,17 +49,21 @@ export function usePagedList({ page, q }: { page: number; q: string }) {
     }
   }, [q]);
 
-  function navigate(
-    updates: Record<string, string | null>,
-    mode: "push" | "replace",
-  ) {
+  function hrefWith(updates: Record<string, string | null>) {
     const params = new URLSearchParams(window.location.search);
     for (const [key, value] of Object.entries(updates)) {
       if (value) params.set(key, value);
       else params.delete(key);
     }
     const qs = params.toString();
-    const href = qs ? `${pathname}?${qs}` : pathname;
+    return qs ? `${pathname}?${qs}` : pathname;
+  }
+
+  function navigate(
+    updates: Record<string, string | null>,
+    mode: "push" | "replace",
+  ) {
+    const href = hrefWith(updates);
     startTransition(() => {
       if (mode === "push") router.push(href, { scroll: false });
       else router.replace(href, { scroll: false });
@@ -89,6 +94,14 @@ export function usePagedList({ page, q }: { page: number; q: string }) {
     setSearch,
     setPage: (n: number) =>
       navigate({ page: n > 1 ? String(n) : null }, "push"),
+    /** Starts loading a page (rows included) before it's clicked: the pager
+     * calls this when the pointer or focus reaches one of its buttons. A
+     * plain prefetch of a dynamic page only fetches its loading skeleton, so
+     * this asks for the full render; the router reuses it on the click. */
+    prefetchPage: (n: number) =>
+      router.prefetch(hrefWith({ page: n > 1 ? String(n) : null }), {
+        kind: PrefetchKind.FULL,
+      }),
     /** Sets a filter param ("" clears it) and goes back to page 1. */
     setFilter: (key: string, value: string) =>
       navigate({ [key]: value || null, page: null }, "push"),
@@ -140,7 +153,7 @@ export function PagedListArea({
 }: {
   list: Pick<
     ReturnType<typeof usePagedList>,
-    "listRef" | "isPending" | "setPage"
+    "listRef" | "isPending" | "setPage" | "prefetchPage"
   >;
   page: Page<unknown>;
   shownCount?: number;
@@ -165,6 +178,7 @@ export function PagedListArea({
         q={q}
         busy={list.isPending}
         onPage={list.setPage}
+        onIntent={list.prefetchPage}
       />
     </>
   );

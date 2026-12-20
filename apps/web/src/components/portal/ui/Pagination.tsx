@@ -71,12 +71,15 @@ function PagerButton({
   icon,
   disabled,
   onClick,
+  onIntent,
   compact,
 }: {
   label: string;
   icon: keyof typeof CHEVRONS;
   disabled: boolean;
   onClick: () => void;
+  /** The pointer or focus reached the button: a chance to start loading. */
+  onIntent?: () => void;
   compact: boolean;
 }) {
   return (
@@ -85,6 +88,8 @@ function PagerButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
+      onMouseEnter={disabled ? undefined : onIntent}
+      onFocus={disabled ? undefined : onIntent}
       className={cn(
         "border-portal-border bg-portal-card text-portal-text1 flex flex-shrink-0 items-center justify-center rounded-lg border transition-colors",
         compact ? "h-[30px] w-[30px]" : "h-[34px] w-[34px]",
@@ -117,6 +122,7 @@ export function PageJump({
   pageSize,
   busy = false,
   onPage,
+  onIntent,
   compact = false,
   label = "Pagination",
 }: {
@@ -125,6 +131,9 @@ export function PageJump({
   pageSize: number;
   busy?: boolean;
   onPage: (page: number) => void;
+  /** Called with the page a button would go to, when the pointer or focus
+   * reaches it — lets the caller prefetch that page ahead of the click. */
+  onIntent?: (page: number) => void;
   compact?: boolean;
   label?: string;
 }) {
@@ -147,6 +156,7 @@ export function PageJump({
         icon="first"
         disabled={page <= 1 || busy}
         onClick={() => onPage(1)}
+        onIntent={onIntent && (() => onIntent(1))}
         compact={compact}
       />
       <PagerButton
@@ -154,6 +164,7 @@ export function PageJump({
         icon="prev"
         disabled={page <= 1 || busy}
         onClick={() => onPage(page - 1)}
+        onIntent={onIntent && (() => onIntent(page - 1))}
         compact={compact}
       />
       <label
@@ -189,6 +200,7 @@ export function PageJump({
         icon="next"
         disabled={page >= last || busy}
         onClick={() => onPage(page + 1)}
+        onIntent={onIntent && (() => onIntent(page + 1))}
         compact={compact}
       />
       <PagerButton
@@ -196,6 +208,7 @@ export function PageJump({
         icon="last"
         disabled={page >= last || busy}
         onClick={() => onPage(last)}
+        onIntent={onIntent && (() => onIntent(last))}
         compact={compact}
       />
     </nav>
@@ -212,6 +225,7 @@ export function PaginationFooter({
   q,
   busy,
   onPage,
+  onIntent,
   children,
 }: {
   page: number;
@@ -221,6 +235,7 @@ export function PaginationFooter({
   q?: string;
   busy?: boolean;
   onPage: (page: number) => void;
+  onIntent?: (page: number) => void;
   /** Extra content between the count and the pager. */
   children?: ReactNode;
 }) {
@@ -247,6 +262,7 @@ export function PaginationFooter({
           pageSize={pageSize}
           busy={busy}
           onPage={onPage}
+          onIntent={onIntent}
         />
       )}
     </div>

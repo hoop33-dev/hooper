@@ -24,6 +24,7 @@ export function AthleteDashboardRow({
   return (
     <AppLink
       href={`/athletes/${athlete.id}`}
+      prefetchOnIntent
       className="hover:bg-portal-bg flex items-center gap-3 px-5 py-3.5 transition-colors">
       <div className="bg-portal-orange-soft text-portal-orange flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full text-sm font-extrabold">
         {athlete.avatar_url ? (

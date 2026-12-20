@@ -191,6 +191,10 @@ function SidebarNavItem({
   return (
     <AppLink
       href={item.href}
+      // On hover, fetch the whole page (rows included), not just its loading
+      // skeleton: the pointer usually rests on a link for a few hundred ms
+      // before the click, which covers most of a list page's load.
+      prefetchOnIntent="full"
       className={cn(
         "flex items-center gap-2.5 rounded-lg px-3 py-2.5 transition-colors",
         isActive ? "bg-[rgba(241,88,37,0.13)]" : "hover:bg-white/[0.06]",

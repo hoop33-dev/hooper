@@ -1,17 +1,35 @@
 import type { PackageCreateFormData } from "@/src/components/portal/packages/PackageCreateModal";
 import { PackagesListShell } from "@/src/components/portal/packages/PackagesListShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import {
+  emptyPage,
+  PAGE_SIZE,
+  parseListParams,
+  pastEndRedirect,
+  type SearchParams,
+} from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listPackages } from "@/src/services/package.service";
+import { listPackagesPage } from "@/src/services/package.service";
+import { redirect } from "next/navigation";
 import { checkPackageSlugAction, createPackageAction } from "./actions";
 
-export default async function PackagesPage() {
+export default async function PackagesPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const sp = await searchParams;
+  const params = parseListParams(sp);
   const [packagesResult, profileResult] = await Promise.all([
-    listPackages(),
+    listPackagesPage(params),
     getCoachProfileId(),
   ]);
 
-  const packages = packagesResult.ok ? packagesResult.data : [];
+  const page = packagesResult.ok
+    ? packagesResult.data
+    : emptyPage<never>(params.page, PAGE_SIZE);
+  const outOfRange = pastEndRedirect("/packages", sp, page);
+  if (outOfRange) redirect(outOfRange);
   const profileId = profileResult.ok ? profileResult.data : "";
 
   async function wrappedCreate(data: PackageCreateFormData) {
@@ -31,7 +49,8 @@ export default async function PackagesPage() {
         </div>
       )}
       <PackagesListShell
-        packages={packages}
+        page={page}
+        q={params.q}
         createAction={wrappedCreate}
         checkSlugAction={checkPackageSlugAction}
       />

@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -59,6 +67,69 @@ export type UpdateFormQuestionInput = {
   options?: string[];
 };
 
+const FORM_SUMMARY_SELECT = "*, form_questions(count), programs(count)";
+
+function embeddedCount(value: unknown): number {
+  return Array.isArray(value)
+    ? ((value[0] as { count: number } | undefined)?.count ?? 0)
+    : 0;
+}
+
+function toFormSummary(row: {
+  form_questions?: unknown;
+  programs?: unknown;
+}): FormSummary {
+  return {
+    ...row,
+    questionCount: embeddedCount(row.form_questions),
+    programCount: embeddedCount(row.programs),
+  } as unknown as FormSummary;
+}
+
+/** One page of the Forms list, newest first. */
+export async function listFormsPage({
+  page,
+  q,
+}: ListParams): Promise<Result<Page<FormSummary>>> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("forms")
+          .select(FORM_SUMMARY_SELECT, { count: "exact" });
+        if (q) query = query.or(ilikeAnyFilter(["name", "description"], q));
+        return query.order("updated_at", { ascending: false }).order("id");
+      },
+      page,
+      PAGE_SIZE,
+    );
+    if (!result.ok) return err(result.error);
+    return ok(mapPage(result.data, result.data.rows.map(toFormSummary)));
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** Just enough of every form for the program drawer's attach-form picker. */
+export const listFormOptions = cache(
+  async (): Promise<Result<FormOption[]>> => {
+    try {
+      const supabase = await createClient();
+      const { data, error } = await supabase
+        .from("forms")
+        .select("id, name")
+        .order("name");
+      if (error) return err(error.message);
+      return ok(data ?? []);
+    } catch (e) {
+      return err(toErrorMessage(e));
+    }
+  },
+);
+
+export type FormOption = Pick<FormSummary, "id" | "name">;
+
 /** Request-scoped dedup: the programs list page and every program canvas page
  * read forms alongside their main data. Does not persist across navigations. */
 export const listForms = cache(async (): Promise<Result<FormSummary[]>> => {
@@ -66,22 +137,11 @@ export const listForms = cache(async (): Promise<Result<FormSummary[]>> => {
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("forms")
-      .select("*, form_questions(count), programs(count)")
+      .select(FORM_SUMMARY_SELECT)
       .order("updated_at", { ascending: false });
 
     if (error) return err(error.message);
-
-    const rows = (data ?? []).map((row) => {
-      const questionCount = Array.isArray(row.form_questions)
-        ? ((row.form_questions[0] as { count: number } | undefined)?.count ?? 0)
-        : 0;
-      const programCount = Array.isArray(row.programs)
-        ? ((row.programs[0] as { count: number } | undefined)?.count ?? 0)
-        : 0;
-      return { ...row, questionCount, programCount };
-    });
-
-    return ok(rows as unknown as FormSummary[]);
+    return ok((data ?? []).map(toFormSummary));
   } catch (e) {
     return err(toErrorMessage(e));
   }

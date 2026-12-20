@@ -7,7 +7,8 @@ import { ExerciseVideoThumbnail } from "../../exercises/ExerciseVideoThumbnail";
 
 interface DraggableLibraryRowProps {
   exercise: ExerciseWithDetails;
-  variant?: "list" | "card";
+  /** "tile" is a card that fills its cell in the program tray's grid. */
+  variant?: "list" | "card" | "tile";
   /** Opens the read-only preview modal — fires on a plain click, since the
    * DndContext's PointerSensor only starts a drag past its 8px activation
    * distance, leaving a no-movement click free for this. */
@@ -39,7 +40,8 @@ export function DraggableLibraryRow({
   });
   const subtitle = libraryCardSubtitle(exercise);
 
-  if (variant === "card") {
+  if (variant !== "list") {
+    const tile = variant === "tile";
     return (
       <div
         ref={setNodeRef}
@@ -47,13 +49,14 @@ export function DraggableLibraryRow({
         {...attributes}
         {...listeners}
         className={cn(
-          "border-portal-border bg-portal-bg w-[136px] flex-shrink-0 cursor-grab overflow-hidden rounded-lg border select-none active:cursor-grabbing",
+          "border-portal-border bg-portal-bg flex-shrink-0 cursor-grab overflow-hidden rounded-lg border select-none active:cursor-grabbing",
+          tile ? "h-full w-full min-w-0" : "w-[136px]",
           isDragging && "opacity-30",
           isSelected && "border-portal-orange ring-portal-orange ring-1",
         )}>
         <ExerciseVideoThumbnail
           exercise={exercise}
-          className="h-[76px] w-full"
+          className={tile ? "h-[66px] w-full" : "h-[76px] w-full"}
           fallbackClassName="text-sm"
         />
         <div className="px-2.5 py-2">

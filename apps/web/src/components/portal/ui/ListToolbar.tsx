@@ -73,15 +73,20 @@ export function ListToolbar({
   onSearchChange,
   searchPlaceholder,
   onCreate,
+  busy = false,
 }: {
   children?: ReactNode;
   search: string;
   onSearchChange: (v: string) => void;
   searchPlaceholder: string;
   onCreate?: () => void;
+  /** Shows the sliding busy bar along the bottom edge while a paged list
+   * loads its next page. */
+  busy?: boolean;
 }) {
   return (
-    <div className="border-portal-border bg-portal-card flex flex-shrink-0 flex-wrap items-center gap-3 border-b px-7 py-3">
+    <div className="border-portal-border bg-portal-card relative flex flex-shrink-0 flex-wrap items-center gap-3 border-b px-7 py-3">
+      {busy && <div className="list-busy-bar" aria-hidden="true" />}
       {children}
       <div className="ml-auto flex flex-shrink-0 items-center gap-3">
         <SearchInput

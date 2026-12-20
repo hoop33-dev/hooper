@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormSummary, ProgramRow } from "@hooper/db";
+import type { ProgramRow } from "@hooper/db";
 import { useState } from "react";
 import { InlineConfirmBar } from "../ui/InlineConfirmBar";
 import { PortalButton } from "../ui/PortalButton";
@@ -16,7 +16,7 @@ export type ProgramEditFormData = {
 
 interface ProgramEditDrawerProps {
   program: ProgramRow;
-  forms: FormSummary[];
+  forms: { id: string; name: string }[];
   onClose: () => void;
   onSave: (data: ProgramEditFormData) => Promise<void>;
   onPublish: () => Promise<void>;
@@ -29,7 +29,7 @@ function FormPicker({
   attachedFormId,
   onAttachForm,
 }: {
-  forms: FormSummary[];
+  forms: { id: string; name: string }[];
   attachedFormId: string | null;
   onAttachForm: (formId: string | null) => Promise<void>;
 }) {
@@ -187,7 +187,7 @@ interface DrawerFieldsProps {
   notes: string;
   onNotes: (v: string) => void;
   program: ProgramRow;
-  forms: FormSummary[];
+  forms: { id: string; name: string }[];
   onPublish: () => Promise<void>;
   onDelete: () => Promise<void>;
   onAttachForm: (formId: string | null) => Promise<void>;

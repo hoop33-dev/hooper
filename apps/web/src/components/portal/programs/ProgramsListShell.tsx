@@ -1,12 +1,15 @@
 "use client";
 
-import type { FormSummary, ProgramRow, ProgramSummary } from "@hooper/db";
+import type { Page } from "@/src/lib/pagination";
+import type { ProgramStatusFilter } from "@/src/services/program.service";
+import type { ProgramRow, ProgramSummary } from "@hooper/db";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ListToolbar, matchesSearch } from "../ui/ListToolbar";
+import { ListToolbar } from "../ui/ListToolbar";
 import { PortalButton } from "../ui/PortalButton";
 import { useToast } from "../ui/Toast";
 import { useOptimisticList } from "../ui/useOptimisticList";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import {
   ProgramCreateModal,
   type ProgramCreateFormData,
@@ -19,9 +22,14 @@ import { ProgramsTable } from "./ProgramsTable";
 
 type ActionResult<T = undefined> = { ok: boolean; error?: string; data?: T };
 
+type FormOption = { id: string; name: string };
+
 interface ProgramsListShellProps {
-  programs: ProgramSummary[];
-  forms: FormSummary[];
+  page: Page<ProgramSummary>;
+  /** The committed search and status filter the page was fetched with. */
+  q: string;
+  status: ProgramStatusFilter;
+  forms: FormOption[];
   /** Opens the create modal on mount — set from the `?create=1` deep link
    * the dashboard's "Create program" button uses. */
   initialCreateOpen?: boolean;
@@ -40,28 +48,33 @@ interface ProgramsListShellProps {
   ) => Promise<ActionResult<ProgramRow>>;
 }
 
-const STATUS_FILTERS = ["All", "Draft", "Active"] as const;
+const STATUS_FILTERS: { label: string; value: ProgramStatusFilter }[] = [
+  { label: "All", value: "" },
+  { label: "Draft", value: "draft" },
+  { label: "Active", value: "active" },
+];
 
 function FilterPills({
   filter,
   onChange,
 }: {
-  filter: (typeof STATUS_FILTERS)[number];
-  onChange: (f: (typeof STATUS_FILTERS)[number]) => void;
+  filter: ProgramStatusFilter;
+  onChange: (f: ProgramStatusFilter) => void;
 }) {
   return (
     <div className="border-portal-border bg-portal-bg flex gap-0.5 rounded-lg border p-0.5">
       {STATUS_FILTERS.map((f) => (
         <button
-          key={f}
+          key={f.label}
           type="button"
-          onClick={() => onChange(f)}
+          aria-pressed={filter === f.value}
+          onClick={() => onChange(f.value)}
           className={`rounded-md px-3.5 py-1 text-xs font-semibold transition ${
-            filter === f
+            filter === f.value
               ? "border-portal-border bg-portal-card text-portal-text1 border"
               : "text-portal-text3"
           }`}>
-          {f}
+          {f.label}
         </button>
       ))}
     </div>
@@ -215,7 +228,9 @@ function useProgramListActions(
 }
 
 export function ProgramsListShell({
-  programs,
+  page,
+  q,
+  status,
   forms,
   initialCreateOpen = false,
   createAction,
@@ -236,7 +251,7 @@ export function ProgramsListShell({
     handleDelete,
     handleAttachForm,
   } = useProgramListActions(
-    programs,
+    page.rows,
     {
       createAction,
       updateAction,
@@ -246,36 +261,41 @@ export function ProgramsListShell({
     },
     initialCreateOpen,
   );
-  const [filter, setFilter] = useState<(typeof STATUS_FILTERS)[number]>("All");
-
-  const [search, setSearch] = useState("");
-
-  const filtered = localPrograms.filter(
-    (p) =>
-      (filter === "All" || p.status === filter.toLowerCase()) &&
-      matchesSearch(search, p.name, p.description),
-  );
+  const list = usePagedList({ page: page.page, q });
+  // A program published from the Draft view leaves it straight away.
+  const visible = status
+    ? localPrograms.filter((p) => p.status === status)
+    : localPrograms;
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search programs…"
-        onCreate={() => setCreateOpen(true)}>
-        <FilterPills filter={filter} onChange={setFilter} />
+        onCreate={() => setCreateOpen(true)}
+        busy={list.isPending}>
+        <FilterPills
+          filter={status}
+          onChange={(f) => list.setFilter("status", f)}
+        />
       </ListToolbar>
 
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {filtered.length === 0 ? (
+      <PagedListArea
+        list={list}
+        page={page}
+        shownCount={visible.length}
+        noun="programs"
+        q={q}>
+        {visible.length === 0 ? (
           <EmptyState
-            hasFilters={localPrograms.length > 0}
+            hasFilters={!!(q || status)}
             onCreateClick={() => setCreateOpen(true)}
           />
         ) : (
-          <ProgramsTable programs={filtered} onEdit={setEditing} />
+          <ProgramsTable programs={visible} onEdit={setEditing} />
         )}
-      </div>
+      </PagedListArea>
 
       {createOpen && (
         <ProgramCreateModal

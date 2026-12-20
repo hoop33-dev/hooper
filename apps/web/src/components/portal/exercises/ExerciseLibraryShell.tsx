@@ -1,5 +1,7 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
+import type { ExerciseOption } from "@/src/services/exercise.service";
 import type {
   ExerciseCategoryRow,
   ExerciseStyleRow,
@@ -9,10 +11,10 @@ import type {
 } from "@hooper/db";
 import { AppLink } from "@hooper/shared/next";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { filterExercises } from "../programs/exerciseFilter";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { ListToolbar } from "../ui/ListToolbar";
 import { PortalButton } from "../ui/PortalButton";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import { ExerciseCard } from "./ExerciseCard";
 import type { ExerciseFormData, ExerciseModalProps } from "./ExerciseModal";
 import { ExerciseModal } from "./ExerciseModal";
@@ -20,13 +22,20 @@ import { ExerciseModal } from "./ExerciseModal";
 type ActionResult = { ok: boolean; error?: string; id?: string };
 
 interface ExerciseLibraryShellProps {
-  exercises: ExerciseWithDetails[];
+  page: Page<ExerciseWithDetails>;
+  /** The committed search and category the page was fetched with. */
+  q: string;
+  categoryId: string;
+  /** The `/exercises/[id]` deep link's exercise — looked up on its own, as
+   * it may not be on the current page. */
+  editExercise: ExerciseWithDetails | null;
+  /** Every base exercise, for the modal's "variant of" picker. */
+  baseExerciseOptions: ExerciseOption[];
+  loadError: string | null;
   categories: ExerciseCategoryRow[];
   styles: ExerciseStyleRow[];
   unitTypes: UnitTypeRow[];
   profileId: string;
-  searchQuery: string;
-  selectedCategoryId: string;
   createAction: (data: ExerciseFormData) => Promise<ActionResult>;
   updateAction: (id: string, data: ExerciseFormData) => Promise<ActionResult>;
   deleteAction: (id: string) => Promise<ActionResult>;
@@ -178,6 +187,7 @@ function LibraryToolbar({
   search,
   onSearchChange,
   onCreateClick,
+  busy,
 }: {
   categories: ExerciseCategoryRow[];
   categoryFilter: string;
@@ -185,13 +195,15 @@ function LibraryToolbar({
   search: string;
   onSearchChange: (v: string) => void;
   onCreateClick: () => void;
+  busy: boolean;
 }) {
   return (
     <ListToolbar
       search={search}
       onSearchChange={onSearchChange}
       searchPlaceholder="Search exercises…"
-      onCreate={onCreateClick}>
+      onCreate={onCreateClick}
+      busy={busy}>
       <CategoryFilterDropdown
         categories={categories}
         selected={categoryFilter}
@@ -287,16 +299,24 @@ function useExerciseLibraryModal(exercises: ExerciseWithDetails[]) {
     setEditingExercise(null);
     setModalOpen(true);
   }
+  // The list's page / search / category ride along in the query string, so
+  // closing the modal lands back on the same page of results.
   function openEdit(exercise: ExerciseWithDetails) {
     setEditingExercise(exercise);
     setModalOpen(true);
-    window.history.pushState(null, "", `/exercises/${exercise.id}`);
+    window.history.pushState(
+      null,
+      "",
+      `/exercises/${exercise.id}${window.location.search}`,
+    );
   }
   function closeModal() {
     const wasEditing = editingExercise !== null;
     setModalOpen(false);
     setEditingExercise(null);
-    if (wasEditing) window.history.pushState(null, "", "/exercises");
+    if (wasEditing) {
+      window.history.pushState(null, "", `/exercises${window.location.search}`);
+    }
   }
   function handleSaved() {
     closeModal();
@@ -316,8 +336,23 @@ function useExerciseLibraryModal(exercises: ExerciseWithDetails[]) {
   };
 }
 
+/** The page's exercises, their variants and the deep-linked exercise — every
+ * exercise whose edit modal the URL can point at. */
+function modalLookup(
+  rows: ExerciseWithDetails[],
+  editExercise: ExerciseWithDetails | null,
+): ExerciseWithDetails[] {
+  const all = rows.flatMap((ex) => [ex, ...ex.variants]);
+  return editExercise ? [editExercise, ...all] : all;
+}
+
 export function ExerciseLibraryShell({
-  exercises,
+  page,
+  q,
+  categoryId,
+  editExercise,
+  baseExerciseOptions,
+  loadError,
   categories,
   styles,
   unitTypes,
@@ -331,48 +366,55 @@ export function ExerciseLibraryShell({
   createStyleAction,
   createUnitTypeAction,
 }: ExerciseLibraryShellProps) {
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const modal = useExerciseLibraryModal(exercises);
-
-  const filtered = filterExercises(
-    exercises,
-    search,
-    categoryFilter,
-    categories,
+  const list = usePagedList({ page: page.page, q });
+  const lookup = useMemo(
+    () => modalLookup(page.rows, editExercise),
+    [page.rows, editExercise],
   );
+  const modal = useExerciseLibraryModal(lookup);
 
-  const baseExercises = exercises
-    .filter((ex) => !ex.parent_id)
-    .filter((ex) => ex.id !== modal.editingExercise?.id);
+  const baseExercises = baseExerciseOptions.filter(
+    (ex) => ex.id !== modal.editingExercise?.id,
+  );
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <LibraryToolbar
         categories={categories}
-        categoryFilter={categoryFilter}
-        onCategoryChange={setCategoryFilter}
-        search={search}
-        onSearchChange={setSearch}
+        categoryFilter={categoryId}
+        onCategoryChange={(id) => list.setFilter("category", id)}
+        search={list.search}
+        onSearchChange={list.setSearch}
         onCreateClick={modal.openCreate}
+        busy={list.isPending}
       />
 
+      {loadError && (
+        <div className="border-b border-red-200 bg-red-50 px-7 py-2 text-xs text-red-600">
+          Couldn&apos;t load exercises: {loadError}
+        </div>
+      )}
       {modal.isPending && (
         <div className="text-portal-text3 border-portal-border border-b px-4 py-1.5 text-xs">
           Refreshing…
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
-        {filtered.length === 0 ? (
+      <PagedListArea
+        list={list}
+        page={page}
+        noun="exercises"
+        q={q}
+        className="">
+        {page.rows.length === 0 ? (
           <EmptyState
-            hasFilters={!!(search || categoryFilter)}
+            hasFilters={!!(q || categoryId)}
             onCreateClick={modal.openCreate}
           />
         ) : (
-          <ExerciseTable exercises={filtered} onEdit={modal.openEdit} />
+          <ExerciseTable exercises={page.rows} onEdit={modal.openEdit} />
         )}
-      </div>
+      </PagedListArea>
 
       {modal.modalOpen && (
         <ExerciseModal
@@ -418,15 +460,6 @@ function ExerciseTable({
     });
   }
 
-  const baseRows = exercises.filter((ex) => !ex.parent_id);
-  const baseIds = new Set(baseRows.map((ex) => ex.id));
-  // Variants whose base didn't itself match the current search/filter — kept
-  // visible as standalone rows so a search for a variant's own name still
-  // surfaces it, even when its base doesn't match.
-  const orphanVariants = exercises.filter(
-    (ex) => ex.parent_id && !baseIds.has(ex.parent_id),
-  );
-
   return (
     <div className="px-7 py-2">
       <table className="w-full border-collapse">
@@ -442,22 +475,26 @@ function ExerciseTable({
           </tr>
         </thead>
         <tbody>
-          {baseRows.map((exercise) => (
-            <ExerciseGroupRows
-              key={exercise.id}
-              exercise={exercise}
-              expanded={expanded.has(exercise.id)}
-              onToggleExpand={() => toggleExpand(exercise.id)}
-              onEdit={onEdit}
-            />
-          ))}
-          {orphanVariants.map((exercise) => (
-            <ExerciseCard
-              key={exercise.id}
-              exercise={exercise}
-              onEdit={onEdit}
-            />
-          ))}
+          {/* Rows arrive in rank order. A variant only appears as its own
+              row when a search matched it but not its base (the server
+              leaves it out otherwise), so it's shown standalone. */}
+          {exercises.map((exercise) =>
+            exercise.parent_id ? (
+              <ExerciseCard
+                key={exercise.id}
+                exercise={exercise}
+                onEdit={onEdit}
+              />
+            ) : (
+              <ExerciseGroupRows
+                key={exercise.id}
+                exercise={exercise}
+                expanded={expanded.has(exercise.id)}
+                onToggleExpand={() => toggleExpand(exercise.id)}
+                onEdit={onEdit}
+              />
+            ),
+          )}
         </tbody>
       </table>
     </div>

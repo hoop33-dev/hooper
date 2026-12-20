@@ -9,7 +9,8 @@ interface DraggableBlockTemplateRowProps {
   name: string;
   exerciseCount: number;
   blockCount: number;
-  variant?: "list" | "card";
+  /** "tile" is a card that fills its cell in the program tray's grid. */
+  variant?: "list" | "card" | "tile";
   /** Highlights this row as the current keyboard-arrow selection — the
    * target of the Shift+A "quick add" shortcut. */
   isSelected?: boolean;
@@ -31,14 +32,15 @@ export function DraggableBlockTemplateRow({
   const countLabel =
     blockCount === 1 ? exerciseLabel : `${blockCount} blocks, ${exerciseLabel}`;
 
-  if (variant === "card") {
+  if (variant !== "list") {
     return (
       <div
         ref={setNodeRef}
         {...attributes}
         {...listeners}
         className={cn(
-          "border-portal-border bg-portal-bg w-[136px] flex-shrink-0 cursor-grab rounded-lg border px-2.5 py-2 select-none active:cursor-grabbing",
+          "border-portal-border bg-portal-bg flex-shrink-0 cursor-grab rounded-lg border px-2.5 py-2 select-none active:cursor-grabbing",
+          variant === "tile" ? "h-full w-full min-w-0" : "w-[136px]",
           isDragging && "opacity-30",
           isSelected && "border-portal-orange ring-portal-orange ring-1",
         )}>

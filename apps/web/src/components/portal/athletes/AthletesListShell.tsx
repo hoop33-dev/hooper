@@ -1,12 +1,15 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
 import type { AthleteSummary } from "@hooper/db";
-import { useState } from "react";
-import { ListToolbar, matchesSearch } from "../ui/ListToolbar";
+import { ListToolbar } from "../ui/ListToolbar";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import { AthletesTable } from "./AthletesTable";
 
 interface AthletesListShellProps {
-  athletes: AthleteSummary[];
+  page: Page<AthleteSummary>;
+  /** The committed search the page was fetched with. */
+  q: string;
 }
 
 function EmptyState({ hasSearch }: { hasSearch: boolean }) {
@@ -24,30 +27,29 @@ function EmptyState({ hasSearch }: { hasSearch: boolean }) {
   );
 }
 
-export function AthletesListShell({ athletes }: AthletesListShellProps) {
-  const [search, setSearch] = useState("");
-  const filtered = athletes.filter((a) =>
-    matchesSearch(
-      search,
-      [a.first_name, a.last_name].filter(Boolean).join(" "),
-      a.username,
-    ),
-  );
+export function AthletesListShell({ page, q }: AthletesListShellProps) {
+  const list = usePagedList({ page: page.page, q });
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search athletes…"
+        busy={list.isPending}
       />
-      <div className="flex-1 overflow-y-auto px-7 py-4">
-        {filtered.length === 0 ? (
-          <EmptyState hasSearch={athletes.length > 0} />
+      <PagedListArea
+        list={list}
+        page={page}
+        noun="athletes"
+        q={q}
+        className="px-7 py-4">
+        {page.rows.length === 0 ? (
+          <EmptyState hasSearch={!!q} />
         ) : (
-          <AthletesTable athletes={filtered} />
+          <AthletesTable athletes={page.rows} />
         )}
-      </div>
+      </PagedListArea>
     </div>
   );
 }

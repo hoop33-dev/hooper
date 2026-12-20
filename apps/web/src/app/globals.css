@@ -41,3 +41,41 @@ button:not(:disabled) {
     transform: none;
   }
 }
+
+/* Busy bar for paged lists (Pagination design, `.ls-bar`): a 2px orange
+   segment sliding along the bottom of the list toolbar while the next page
+   loads. With Reduce Motion it sits still as a full-width line. */
+.list-busy-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.list-busy-bar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 30%;
+  background: #f15825;
+  animation: list-busy-bar 1s ease-in-out infinite;
+}
+@keyframes list-busy-bar {
+  from {
+    left: -30%;
+  }
+  to {
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .list-busy-bar::after {
+    animation: none;
+    left: 0;
+    width: 100%;
+    opacity: 0.6;
+  }
+}

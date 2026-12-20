@@ -1,13 +1,14 @@
 "use client";
 
-import type { ExerciseStyleRow, ExerciseWithDetails } from "@hooper/db";
+import type { CatalogExerciseRef } from "@/src/services/exercise.service";
+import type { ExerciseStyleRow } from "@hooper/db";
 import { useState } from "react";
 import { StyleDetailPanel } from "./StyleDetailPanel";
 import { StyleSidebar } from "./StyleSidebar";
 
 interface StyleManagerShellProps {
   initialStyles: ExerciseStyleRow[];
-  exercises: ExerciseWithDetails[];
+  exercises: CatalogExerciseRef[];
   initialSelectedId?: string;
   createAction: (data: {
     name: string;

@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -135,6 +143,45 @@ export async function listTeams(): Promise<Result<TeamSummary[]>> {
     }));
 
     return ok(rows);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** One page of the Teams list, A–Z, searching name and description. Assigned
+ * programs and member counts are fetched for the page's teams only. */
+export async function listTeamsPage({
+  page,
+  q,
+}: ListParams): Promise<Result<Page<TeamSummary>>> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase.from("teams").select("*", { count: "exact" });
+        if (q) query = query.or(ilikeAnyFilter(["name", "description"], q));
+        return query.order("name").order("id");
+      },
+      page,
+      PAGE_SIZE,
+    );
+    if (!result.ok) return err(result.error);
+
+    const teamIds = result.data.rows.map((row) => row.id);
+    if (teamIds.length === 0) return ok(mapPage(result.data, []));
+    const [programsResult, countsResult] = await Promise.all([
+      fetchAssignedPrograms(teamIds),
+      fetchMemberCounts(teamIds),
+    ]);
+    if (!programsResult.ok) return err(programsResult.error);
+    if (!countsResult.ok) return err(countsResult.error);
+
+    const rows: TeamSummary[] = result.data.rows.map((row) => ({
+      ...row,
+      memberCount: countsResult.data.get(row.id) ?? 0,
+      programs: programsResult.data.get(row.id) ?? [],
+    }));
+    return ok(mapPage(result.data, rows));
   } catch (e) {
     return err(toErrorMessage(e));
   }

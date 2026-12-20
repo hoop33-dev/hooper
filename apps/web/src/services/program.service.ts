@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -63,6 +71,49 @@ function sessionsPerWeekRange(
   return [Math.min(...values), Math.max(...values)];
 }
 
+function toProgramSummary(row: { sessions?: unknown }): ProgramSummary {
+  const sessions = Array.isArray(row.sessions)
+    ? (row.sessions as { week_number: number }[])
+    : [];
+  return {
+    ...row,
+    sessionCount: sessions.length,
+    sessionsPerWeek: sessionsPerWeekRange(sessions),
+  } as unknown as ProgramSummary;
+}
+
+export type ProgramStatusFilter = "draft" | "active" | "";
+
+/** One page of the Programs list, newest first, optionally narrowed to
+ * draft or active. Only the page's sessions are pulled for the counts. */
+export async function listProgramsPage({
+  page,
+  q,
+  status,
+}: ListParams & { status: ProgramStatusFilter }): Promise<
+  Result<Page<ProgramSummary>>
+> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("programs")
+          .select("*, sessions(week_number)", { count: "exact" });
+        if (status) query = query.eq("status", status);
+        if (q) query = query.or(ilikeAnyFilter(["name", "description"], q));
+        return query.order("updated_at", { ascending: false }).order("id");
+      },
+      page,
+      PAGE_SIZE,
+    );
+    if (!result.ok) return err(result.error);
+    return ok(mapPage(result.data, result.data.rows.map(toProgramSummary)));
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
 /** Request-scoped: several pages (dashboard, form detail, team detail) read
  * the program list alongside other data — `cache()` collapses same-render
  * duplicate calls to one query. Does not persist across navigations. */
@@ -76,19 +127,7 @@ export const listPrograms = cache(
         .order("updated_at", { ascending: false });
 
       if (error) return err(error.message);
-
-      const rows = (data ?? []).map((row) => {
-        const sessions = Array.isArray(row.sessions)
-          ? (row.sessions as { week_number: number }[])
-          : [];
-        return {
-          ...row,
-          sessionCount: sessions.length,
-          sessionsPerWeek: sessionsPerWeekRange(sessions),
-        };
-      });
-
-      return ok(rows as ProgramSummary[]);
+      return ok((data ?? []).map(toProgramSummary));
     } catch (e) {
       return err(toErrorMessage(e));
     }

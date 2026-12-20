@@ -1,3 +1,4 @@
+import type { ExerciseOption } from "@/src/services/exercise.service";
 import type {
   ExerciseCategoryRow,
   ExerciseStyleRow,
@@ -29,7 +30,7 @@ export interface ExerciseModalProps {
   unitTypes: UnitTypeRow[];
   /** Every base exercise (parent_id null), excluding this one in edit mode —
    * the options for the "variant of" selector. */
-  baseExercises: ExerciseWithDetails[];
+  baseExercises: ExerciseOption[];
   profileId: string;
   onSave: () => void;
   onClose: () => void;

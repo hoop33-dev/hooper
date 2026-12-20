@@ -1,7 +1,7 @@
 import { CategoryManagerShell } from "@/src/components/portal/exercises/CategoryManagerShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import { listCatalogExerciseRefs } from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import {
   createCategoryAction,
@@ -13,7 +13,7 @@ import {
 export default async function CategoriesPage() {
   const [categoriesResult, exercisesResult, profileResult] = await Promise.all([
     listCategories(),
-    listExercises(),
+    listCatalogExerciseRefs(),
     getCoachProfileId(),
   ]);
 

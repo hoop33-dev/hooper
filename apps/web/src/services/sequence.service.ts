@@ -1,3 +1,11 @@
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -66,6 +74,40 @@ export const listSequences = cache(
     }
   },
 );
+
+/** One page of the Sequences list, A–Z. Also what the editors' Sequences
+ * picker pages through. */
+export async function listSequencesPage({
+  page,
+  q,
+  pageSize = PAGE_SIZE,
+}: ListParams & { pageSize?: number }): Promise<
+  Result<Page<LibrarySequenceWithDetails>>
+> {
+  try {
+    const supabase = await createClient();
+    const result = await fetchPage(
+      () => {
+        let query = supabase
+          .from("sequences")
+          .select(SEQUENCE_SELECT, { count: "exact" });
+        if (q) query = query.or(ilikeAnyFilter(["name", "description"], q));
+        return query.order("name").order("id");
+      },
+      page,
+      pageSize,
+    );
+    if (!result.ok) return err(result.error);
+    return ok(
+      mapPage(
+        result.data,
+        (result.data.rows as unknown as RawSequence[]).map(shapeSequence),
+      ),
+    );
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
 
 export async function getSequence(
   id: string,

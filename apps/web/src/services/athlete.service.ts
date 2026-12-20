@@ -1,4 +1,13 @@
 import type { PackagePricing } from "@/src/lib/packages";
+import {
+  fetchPage,
+  ilikeAnyFilter,
+  mapPage,
+  PAGE_SIZE,
+  searchWords,
+  type ListParams,
+  type Page,
+} from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -126,6 +135,60 @@ export const listAthletes = cache(
       }));
 
       return ok(rows);
+    } catch (e) {
+      return err(toErrorMessage(e));
+    }
+  },
+);
+
+/** One page of the Athletes list, A–Z. Joins profiles to user_roles in the
+ * database (instead of fetching every player id and sending them back in an
+ * `.in()`), so the request is the page plus a count; the programs and
+ * last-sign-in RPCs then run for just those rows. Every search word must
+ * match a first name, last name or username, so "John Smi" still finds
+ * John Smith. */
+export const listAthletesPage = cache(
+  async ({ page, q }: ListParams): Promise<Result<Page<AthleteSummary>>> => {
+    try {
+      const supabase = await createClient();
+      const words = searchWords(q);
+      const result = await fetchPage(
+        () => {
+          let query = supabase
+            .from("profiles")
+            .select("*, user_roles!inner(role)", { count: "exact" })
+            .eq("user_roles.role", "player");
+          for (const word of words) {
+            query = query.or(
+              ilikeAnyFilter(["first_name", "last_name", "username"], word),
+            );
+          }
+          return query.order("first_name").order("last_name").order("id");
+        },
+        page,
+        PAGE_SIZE,
+      );
+      if (!result.ok) return err(result.error);
+
+      const profiles = result.data.rows.map(
+        ({ user_roles: _, ...profile }) => profile,
+      );
+      const ids = profiles.map((p) => p.id);
+      if (ids.length === 0) return ok(mapPage(result.data, []));
+
+      const [programsResult, lastSignInsResult] = await Promise.all([
+        fetchAthleteProgramList(ids),
+        fetchLastSignIns(ids),
+      ]);
+      if (!programsResult.ok) return err(programsResult.error);
+      if (!lastSignInsResult.ok) return err(lastSignInsResult.error);
+
+      const rows = profiles.map((profile) => ({
+        ...profile,
+        last_sign_in_at: lastSignInsResult.data.get(profile.id) ?? null,
+        programs: programsResult.data.get(profile.id) ?? [],
+      })) as AthleteSummary[];
+      return ok(mapPage(result.data, rows));
     } catch (e) {
       return err(toErrorMessage(e));
     }

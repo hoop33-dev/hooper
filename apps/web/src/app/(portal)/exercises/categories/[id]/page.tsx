@@ -1,7 +1,7 @@
 import { CategoryManagerShell } from "@/src/components/portal/exercises/CategoryManagerShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import { listCatalogExerciseRefs } from "@/src/services/exercise.service";
 import {
   getCategoryById,
   listCategories,
@@ -24,7 +24,7 @@ export default async function CategoryDetailPage({ params }: Props) {
     await Promise.all([
       getCategoryById(id),
       listCategories(),
-      listExercises(),
+      listCatalogExerciseRefs(),
       getCoachProfileId(),
     ]);
 

@@ -31,6 +31,7 @@ import {
 } from "./blocksState";
 import { parseLibraryTemplateDragId } from "./blockTemplateFilter";
 import { createPendingSequence, isPending } from "./dnd/pendingRows";
+import { invalidateLibrary } from "./library/libraryStore";
 import type { SupersetExercisePayload } from "./SupersetRoundsModal";
 
 type ActionResult<T = undefined> = { ok: boolean; error?: string; data?: T };
@@ -562,6 +563,7 @@ async function runSaveBlockAsTemplate(
   if (!block || !saveBlockAsTemplateAction) return;
   const result = await saveBlockAsTemplateAction(block.id, name);
   if (result.ok) {
+    invalidateLibrary("blocks");
     showSuccess(`Saved "${name}" to the Block Library.`);
     onDone();
   } else {

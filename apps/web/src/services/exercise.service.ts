@@ -1,8 +1,10 @@
+import { getDescendantIds } from "@/src/lib/categoryTree";
 import {
   EXERCISE_PHOTO_CAPTION_MAX,
   EXERCISE_PHOTOS_BUCKET,
   EXERCISE_PHOTOS_MAX,
 } from "@/src/lib/exercisePhotos";
+import { PAGE_SIZE, type ListParams, type Page } from "@/src/lib/pagination";
 import type { Result } from "@/src/lib/result";
 import { err, ok, toErrorMessage } from "@/src/lib/result";
 import { createClient } from "@/src/lib/supabase/server";
@@ -152,6 +154,216 @@ export async function listExercises(
     );
 
     return ok(exercises);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+const EXERCISE_SELECT =
+  "*, exercise_category_links(category_id), exercise_unit_types(unit_type_id, position), exercise_photos(*)";
+
+/** Loads exercises by id (plus, with `withVariantsOf`, every variant of
+ * those ids) and shapes them, with each base's `variants` attached. */
+async function loadExercisesWithVariants(
+  ids: string[],
+  withVariantsOf: string[] = [],
+): Promise<Result<Map<string, ExerciseWithDetails>>> {
+  if (ids.length === 0) return ok(new Map());
+  const supabase = await createClient();
+  const filter = withVariantsOf.length
+    ? `id.in.(${ids.join(",")}),parent_id.in.(${withVariantsOf.join(",")})`
+    : `id.in.(${ids.join(",")})`;
+  const [{ data, error }, allCategories, allStyles, allUnitTypes] =
+    await Promise.all([
+      supabase
+        .from("exercises")
+        .select(EXERCISE_SELECT)
+        .or(filter)
+        .order("name"),
+      getExerciseCategoriesRaw(),
+      getExerciseStylesRaw(),
+      getUnitTypesRaw(),
+    ]);
+  if (error) return err(error.message);
+  const shaped = withVariants(
+    (data ?? []).map((raw) =>
+      toExerciseWithDetails(
+        raw as unknown as RawExercise,
+        allCategories,
+        allStyles,
+        allUnitTypes,
+      ),
+    ),
+  );
+  return ok(new Map(shaped.map((ex) => [ex.id, ex])));
+}
+
+export type ExercisePageOptions = ListParams & {
+  /** Narrow to this category and everything under it. */
+  categoryId?: string;
+  /** The editors' pickers list base exercises only. */
+  basesOnly?: boolean;
+  pageSize?: number;
+};
+
+/**
+ * One page of exercises, best match first (the `search_exercise_ids` RPC
+ * ranks exactly like `scoreMatch`), each base with its variants attached.
+ *
+ * Without `basesOnly` the rows are what the library table lists: base
+ * exercises, plus any matching variant whose base didn't match.
+ */
+export async function listExercisesPage({
+  page,
+  q,
+  categoryId,
+  basesOnly = false,
+  pageSize = PAGE_SIZE,
+}: ExercisePageOptions): Promise<Result<Page<ExerciseWithDetails>>> {
+  try {
+    const supabase = await createClient();
+    const categoryIds = categoryId
+      ? [
+          categoryId,
+          ...getDescendantIds(categoryId, await getExerciseCategoriesRaw()),
+        ]
+      : null;
+    const { data, error } = await supabase
+      .rpc("search_exercise_ids", {
+        p_query: q,
+        p_category_ids: categoryIds,
+        p_bases_only: basesOnly,
+        p_limit: pageSize,
+        p_offset: (Math.max(1, page) - 1) * pageSize,
+      })
+      .single();
+    if (error) return err(error.message);
+    const { total, ids } = data as { total: number; ids: string[] };
+
+    const loaded = await loadExercisesWithVariants(ids, ids);
+    if (!loaded.ok) return err(loaded.error);
+    const rows = ids
+      .map((id) => loaded.data.get(id))
+      .filter((ex): ex is ExerciseWithDetails => ex !== undefined);
+    return ok({ rows, total, page, pageSize });
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** One exercise with its variants — the `/exercises/[id]` deep link, which
+ * may point at an exercise that isn't on the current page. */
+export async function getExerciseWithVariants(
+  id: string,
+): Promise<Result<ExerciseWithDetails | null>> {
+  try {
+    const loaded = await loadExercisesWithVariants([id], [id]);
+    if (!loaded.ok) return err(loaded.error);
+    return ok(loaded.data.get(id) ?? null);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/**
+ * The exercises a program / session / block already uses, plus each one's
+ * whole family (its base and every sibling variant), so the editor's
+ * measurement modal can offer variants without the full library loaded.
+ */
+export async function listExerciseFamilies(
+  exerciseIds: string[],
+): Promise<Result<ExerciseWithDetails[]>> {
+  try {
+    const ids = [...new Set(exerciseIds)];
+    if (ids.length === 0) return ok([]);
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("exercises")
+      .select("id, parent_id")
+      .in("id", ids);
+    if (error) return err(error.message);
+    const baseIds = [
+      ...new Set((data ?? []).map((row) => row.parent_id ?? row.id)),
+    ];
+    const loaded = await loadExercisesWithVariants(baseIds, baseIds);
+    if (!loaded.ok) return err(loaded.error);
+    return ok([...loaded.data.values()]);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** The variant families of every exercise placed in these blocks — what an
+ * editor page seeds its exercise lookup with instead of the whole library
+ * (the library picker pages in the rest). Bounded by the program's size. */
+export function listExerciseFamiliesForBlocks(
+  blocks: { exercises: { exercise_id: string | null }[] }[],
+): Promise<Result<ExerciseWithDetails[]>> {
+  return listExerciseFamilies(
+    blocks.flatMap((b) =>
+      b.exercises.flatMap((e) => (e.exercise_id ? [e.exercise_id] : [])),
+    ),
+  );
+}
+
+export type ExerciseOption = Pick<ExerciseRow, "id" | "name">;
+
+/** Every base exercise's id and name — the edit modal's "variant of" picker. */
+export async function listBaseExerciseOptions(): Promise<
+  Result<ExerciseOption[]>
+> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("exercises")
+      .select("id, name")
+      .is("parent_id", null)
+      .order("name");
+    if (error) return err(error.message);
+    return ok(data ?? []);
+  } catch (e) {
+    return err(toErrorMessage(e));
+  }
+}
+
+/** Just what the category / style / unit-type managers need to list and
+ * count each one's exercises — no photos, descriptions or shaping. */
+export type CatalogExerciseRef = {
+  id: string;
+  name: string;
+  default_style_id: string | null;
+  categoryIds: string[];
+  unitTypeIds: string[];
+};
+
+export async function listCatalogExerciseRefs(): Promise<
+  Result<CatalogExerciseRef[]>
+> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("exercises")
+      .select(
+        "id, name, default_style_id, exercise_category_links(category_id), exercise_unit_types(unit_type_id)",
+      )
+      .order("name");
+    if (error) return err(error.message);
+    type Raw = {
+      id: string;
+      name: string;
+      default_style_id: string | null;
+      exercise_category_links: { category_id: string }[];
+      exercise_unit_types: { unit_type_id: string }[];
+    };
+    return ok(
+      ((data ?? []) as unknown as Raw[]).map((row) => ({
+        id: row.id,
+        name: row.name,
+        default_style_id: row.default_style_id,
+        categoryIds: row.exercise_category_links.map((l) => l.category_id),
+        unitTypeIds: row.exercise_unit_types.map((u) => u.unit_type_id),
+      })),
+    );
   } catch (e) {
     return err(toErrorMessage(e));
   }

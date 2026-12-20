@@ -1,7 +1,7 @@
 import { StyleManagerShell } from "@/src/components/portal/exercises/StyleManagerShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import { listCatalogExerciseRefs } from "@/src/services/exercise.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import {
   createStyleAction,
@@ -12,7 +12,7 @@ import {
 export default async function StylesPage() {
   const [stylesResult, exercisesResult, profileResult] = await Promise.all([
     listStyles(),
-    listExercises(),
+    listCatalogExerciseRefs(),
     getCoachProfileId(),
   ]);
 

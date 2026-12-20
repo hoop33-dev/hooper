@@ -6,17 +6,15 @@ import { ShortcutsButton } from "@/src/components/portal/programs/ShortcutsButto
 import { SessionEditorSkeleton } from "@/src/components/portal/ui/CanvasSkeleton";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listExercises } from "@/src/services/exercise.service";
+import { listExerciseFamiliesForBlocks } from "@/src/services/exercise.service";
 import { listCategories } from "@/src/services/exerciseCategory.service";
 import { listStyles } from "@/src/services/exerciseStyle.service";
 import { getProgramHeader } from "@/src/services/program.service";
-import { listSequences } from "@/src/services/sequence.service";
 import {
   getSessionById,
   getSessionHeader,
   listSessionsForProgram,
 } from "@/src/services/session.service";
-import { listSessionTemplates } from "@/src/services/sessionTemplate.service";
 import { listUnitTypes } from "@/src/services/unitType.service";
 import type { SessionRow } from "@hooper/db";
 import { notFound } from "next/navigation";
@@ -82,35 +80,26 @@ function SessionPageActions({
 }
 
 async function loadSessionShellData(sessionId: string) {
-  const [
-    sessionResult,
-    exercisesResult,
-    categoriesResult,
-    stylesResult,
-    unitTypesResult,
-    sessionTemplatesResult,
-    sequencesResult,
-  ] = await Promise.all([
-    getSessionById(sessionId),
-    listExercises(),
-    listCategories(),
-    listStyles(),
-    listUnitTypes(),
-    listSessionTemplates(),
-    listSequences(),
-  ]);
+  const [sessionResult, categoriesResult, stylesResult, unitTypesResult] =
+    await Promise.all([
+      getSessionById(sessionId),
+      listCategories(),
+      listStyles(),
+      listUnitTypes(),
+    ]);
+
+  // Only the exercises this session uses (and their variant families): the
+  // library panel pages through the rest on demand, as do blocks/sequences.
+  const exercisesResult = sessionResult.ok
+    ? await listExerciseFamiliesForBlocks(sessionResult.data.blocks)
+    : null;
 
   return {
     session: sessionResult,
-    exercises: exercisesResult.ok ? exercisesResult.data : [],
+    exercises: exercisesResult?.ok ? exercisesResult.data : [],
     categories: categoriesResult.ok ? categoriesResult.data : [],
     styles: stylesResult.ok ? stylesResult.data : [],
     unitTypes: unitTypesResult.ok ? unitTypesResult.data : [],
-    sessionTemplates: sessionTemplatesResult.ok
-      ? sessionTemplatesResult.data
-      : [],
-
-    sequences: sequencesResult.ok ? sequencesResult.data : [],
   };
 }
 
@@ -186,8 +175,6 @@ async function SessionCanvasData({
     categories,
     styles,
     unitTypes,
-    sessionTemplates,
-    sequences,
   } = await loadSessionShellData(sessionId);
 
   if (!sessionResult.ok) notFound();
@@ -209,14 +196,12 @@ async function SessionCanvasData({
       categories={categories}
       styles={styles}
       unitTypes={unitTypes}
-      sessionTemplates={sessionTemplates}
       createBlockAction={createBlockAction}
       updateBlockAction={updateBlockAction}
       deleteBlockAction={deleteBlockAction}
       reorderBlocksAction={reorderBlocksAction}
       addExerciseToBlockAction={addExerciseToBlockAction}
       addSequenceToBlockAction={addSequenceToBlockAction}
-      sequences={sequences}
       createSequenceAction={createSequenceAction}
       updateBlockExerciseAction={updateBlockExerciseAction}
       removeExerciseFromBlockAction={removeExerciseFromBlockAction}

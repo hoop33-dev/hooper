@@ -5,6 +5,7 @@ export default function SequencesLoading() {
   return (
     <PageSkeleton
       toolbar
+      pager
       title="Sequences"
       subtitle="Chain exercises into one drill that's tracked as a single item">
       <TableSkeleton columns={["Sequence", "Steps", "Sets"]} actionColumn />

@@ -1,16 +1,18 @@
 "use client";
 
+import type { Page } from "@/src/lib/pagination";
 import type { SequenceInput } from "@/src/services/sequence.service";
 import type { LibrarySequenceWithDetails } from "@hooper/db";
 import { AppLink } from "@hooper/shared/next";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ChainIcon } from "../ui/icons";
-import { ListToolbar, matchesSearch } from "../ui/ListToolbar";
+import { ListToolbar } from "../ui/ListToolbar";
 import { PageHeader } from "../ui/PageHeader";
 import { PortalButton } from "../ui/PortalButton";
 import { useToast } from "../ui/Toast";
 import { useOptimisticList } from "../ui/useOptimisticList";
+import { PagedListArea, usePagedList } from "../ui/usePagedList";
 import { SequenceChainChips } from "./SequenceChain";
 import {
   SequenceCreateModal,
@@ -120,13 +122,10 @@ function SequenceTable({
   );
 }
 
-export function SequenceListShell({
-  sequences,
-  deleteAction,
-  createAction,
-  updateDetailsAction,
-}: {
-  sequences: LibrarySequenceWithDetails[];
+interface SequenceListShellProps {
+  page: Page<LibrarySequenceWithDetails>;
+  /** The committed search the page was fetched with. */
+  q: string;
   deleteAction: (id: string) => Promise<ActionResult>;
   updateDetailsAction: (
     id: string,
@@ -135,14 +134,19 @@ export function SequenceListShell({
   createAction: (
     input: SequenceInput,
   ) => Promise<ActionResult & { id?: string }>;
-}) {
+}
+
+export function SequenceListShell({
+  page,
+  q,
+  deleteAction,
+  createAction,
+  updateDetailsAction,
+}: SequenceListShellProps) {
   const router = useRouter();
   const { showError } = useToast();
-  const { items, mutate } = useOptimisticList(sequences);
-  const [search, setSearch] = useState("");
-  const filtered = items.filter((s) =>
-    matchesSearch(search, s.name, s.description),
-  );
+  const { items, mutate } = useOptimisticList(page.rows);
+  const list = usePagedList({ page: page.page, q });
   const [creating, setCreating] = useState(false);
   const create = () => setCreating(true);
   const [editing, setEditing] = useState<LibrarySequenceWithDetails | null>(
@@ -193,18 +197,24 @@ export function SequenceListShell({
         subtitle="Chain exercises into one drill that's tracked as a single item"
       />
       <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
+        search={list.search}
+        onSearchChange={list.setSearch}
         searchPlaceholder="Search sequences…"
         onCreate={create}
+        busy={list.isPending}
       />
-      <div className="flex-1 overflow-y-auto px-7 py-2">
-        {filtered.length === 0 ? (
-          <EmptyState hasSearch={items.length > 0} onCreate={create} />
+      <PagedListArea
+        list={list}
+        page={page}
+        shownCount={items.length}
+        noun="sequences"
+        q={q}>
+        {items.length === 0 ? (
+          <EmptyState hasSearch={!!q} onCreate={create} />
         ) : (
-          <SequenceTable sequences={filtered} onEdit={setEditing} />
+          <SequenceTable sequences={items} onEdit={setEditing} />
         )}
-      </div>
+      </PagedListArea>
       {editing && (
         <SequenceEditDrawer
           details={{ name: editing.name, description: editing.description }}

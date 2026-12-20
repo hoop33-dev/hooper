@@ -10,27 +10,50 @@ import { createPortal } from "react-dom";
 import { SequenceChainText } from "../sequences/SequenceChain";
 import { useSequenceSupport } from "../sequences/SequenceSupportContext";
 import { ChainIcon, PlusIcon } from "../ui/icons";
-import { matchesSearch } from "../ui/ListToolbar";
-import { filterExercises } from "./exerciseFilter";
+import { useLibraryPicker, type LibraryPicker } from "./library/libraryStore";
+
+/** The popover shows the best matches only: no pager in a popover. */
+const POPOVER_SIZE = 25;
 
 interface AddExercisePopoverProps {
-  exercises: ExerciseWithDetails[];
   onAdd: (exerciseId: string) => void;
   /** Enables the Sequence tab: a library sequence id, or none for a blank
    * one. */
   onAddSequence?: (sequenceId?: string) => void;
 }
 
+function LoadingNote({ picker }: { picker: LibraryPicker<unknown> }) {
+  if (picker.error) {
+    return (
+      <div className="text-portal-text3 px-2.5 py-3 text-center text-[11px]">
+        Couldn&apos;t load.{" "}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            picker.retry();
+          }}
+          className="text-portal-orange font-semibold hover:underline">
+          Retry
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="text-portal-text3 px-2.5 py-3 text-center text-[11px]">
+      Loading…
+    </div>
+  );
+}
+
 function SequenceResults({
-  sequences,
-  search,
+  picker,
   onSelect,
 }: {
-  sequences: LibrarySequenceWithDetails[];
-  search: string;
+  picker: LibraryPicker<LibrarySequenceWithDetails>;
   onSelect: (id?: string) => void;
 }) {
-  const filtered = sequences.filter((s) => matchesSearch(search, s.name));
+  const filtered = picker.rows;
   return (
     <>
       <button
@@ -62,7 +85,8 @@ function SequenceResults({
           <SequenceChainText sequence={s} className="text-[10.5px]" />
         </button>
       ))}
-      {filtered.length === 0 && sequences.length > 0 && (
+      {(!picker.data || picker.error) && <LoadingNote picker={picker} />}
+      {picker.data && filtered.length === 0 && picker.q && (
         <div className="text-portal-text3 px-2.5 py-3 text-center text-[11px]">
           No results
         </div>
@@ -72,12 +96,14 @@ function SequenceResults({
 }
 
 function ResultsList({
-  exercises,
+  picker,
   onSelect,
 }: {
-  exercises: ExerciseWithDetails[];
+  picker: LibraryPicker<ExerciseWithDetails>;
   onSelect: (id: string) => void;
 }) {
+  const exercises = picker.rows;
+  if (!picker.data || picker.error) return <LoadingNote picker={picker} />;
   if (exercises.length === 0) {
     return (
       <div className="text-portal-text3 px-2.5 py-3 text-center text-[11px]">
@@ -141,29 +167,16 @@ function AddTabs({
   );
 }
 
-export function AddExercisePopover({
-  exercises,
-  onAdd,
-  onAddSequence,
-}: AddExercisePopoverProps) {
-  const support = useSequenceSupport();
-  const canAddSequence = !!onAddSequence && !!support;
-  const [tab, setTab] = useState<AddTab>("exercise");
-  const [open, setOpen] = useState(false);
-  const [search, setSearch] = useState("");
+/** Blocks clip overflow, so the dropdown is portalled to the body and
+ * positioned against the trigger's live screen coordinates instead. */
+function usePopoverAnchor(
+  open: boolean,
+  buttonRef: React.RefObject<HTMLButtonElement | null>,
+) {
   const [position, setPosition] = useState<{
     top: number;
     right: number;
   } | null>(null);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  // Variants are chosen inside the measurement modal, not dragged/added as
-  // their own picker rows — only base exercises show up here.
-  const baseExercises = exercises.filter((ex) => !ex.parent_id);
-  const filtered = filterExercises(baseExercises, search, "");
-
-  // Blocks clip overflow, so a normal absolutely-positioned dropdown gets cut
-  // off at the card's edge. Portal it to the body and position it against the
-  // trigger's live screen coordinates instead, so it escapes that clipping.
   useEffect(() => {
     if (!open) return;
     function updatePosition() {
@@ -181,7 +194,35 @@ export function AddExercisePopover({
       window.removeEventListener("scroll", updatePosition, true);
       window.removeEventListener("resize", updatePosition);
     };
-  }, [open]);
+  }, [open, buttonRef]);
+
+  return position;
+}
+
+export function AddExercisePopover({
+  onAdd,
+  onAddSequence,
+}: AddExercisePopoverProps) {
+  const support = useSequenceSupport();
+  const canAddSequence = !!onAddSequence && !!support;
+  const [tab, setTab] = useState<AddTab>("exercise");
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const position = usePopoverAnchor(open, buttonRef);
+  const showSequences = canAddSequence && tab === "sequence";
+  // Base exercises only (variants are picked in the measurement modal),
+  // best match first, fetched only while the popover is open.
+  const exercisePicker = useLibraryPicker("exercises", {
+    search,
+    size: POPOVER_SIZE,
+    enabled: open && !showSequences,
+  });
+  const sequencePicker = useLibraryPicker("sequences", {
+    search,
+    size: POPOVER_SIZE,
+    enabled: open && showSequences,
+  });
 
   function handleSelect(id: string) {
     onAdd(id);
@@ -233,14 +274,16 @@ export function AddExercisePopover({
                 className="border-portal-border text-portal-text1 w-full border-b px-2.5 py-2 text-xs outline-none"
               />
               <div className="max-h-56 overflow-y-auto">
-                {canAddSequence && tab === "sequence" ? (
+                {showSequences ? (
                   <SequenceResults
-                    sequences={support.sequences}
-                    search={search}
+                    picker={sequencePicker}
                     onSelect={handleSelectSequence}
                   />
                 ) : (
-                  <ResultsList exercises={filtered} onSelect={handleSelect} />
+                  <ResultsList
+                    picker={exercisePicker}
+                    onSelect={handleSelect}
+                  />
                 )}
               </div>
             </div>

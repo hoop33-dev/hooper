@@ -1,17 +1,35 @@
 import type { TeamCreateFormData } from "@/src/components/portal/athletes/teams/TeamCreateModal";
 import { TeamsListShell } from "@/src/components/portal/athletes/teams/TeamsListShell";
 import { PageHeader } from "@/src/components/portal/ui/PageHeader";
+import {
+  emptyPage,
+  PAGE_SIZE,
+  parseListParams,
+  pastEndRedirect,
+  type SearchParams,
+} from "@/src/lib/pagination";
 import { getCoachProfileId } from "@/src/services/auth.service";
-import { listTeams } from "@/src/services/team.service";
+import { listTeamsPage } from "@/src/services/team.service";
+import { redirect } from "next/navigation";
 import { createTeamAction, updateTeamAction } from "./actions";
 
-export default async function TeamsPage() {
+export default async function TeamsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const sp = await searchParams;
+  const params = parseListParams(sp);
   const [teamsResult, profileResult] = await Promise.all([
-    listTeams(),
+    listTeamsPage(params),
     getCoachProfileId(),
   ]);
 
-  const teams = teamsResult.ok ? teamsResult.data : [];
+  const page = teamsResult.ok
+    ? teamsResult.data
+    : emptyPage<never>(params.page, PAGE_SIZE);
+  const outOfRange = pastEndRedirect("/teams", sp, page);
+  if (outOfRange) redirect(outOfRange);
   const profileId = profileResult.ok ? profileResult.data : "";
 
   async function wrappedCreate(data: TeamCreateFormData) {
@@ -31,7 +49,8 @@ export default async function TeamsPage() {
         </div>
       )}
       <TeamsListShell
-        teams={teams}
+        page={page}
+        q={params.q}
         createAction={wrappedCreate}
         updateAvatarAction={updateTeamAction}
       />

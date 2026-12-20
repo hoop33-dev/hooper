@@ -33,7 +33,8 @@ export function DraggableSequenceRow({
   isSelected = false,
 }: {
   sequence: LibrarySequenceWithDetails;
-  variant?: "list" | "card";
+  /** "tile" is a card that fills its cell in the program tray's grid. */
+  variant?: "list" | "card" | "tile";
   isSelected?: boolean;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
@@ -41,14 +42,15 @@ export function DraggableSequenceRow({
   });
   const summary = sequenceSummary(sequence.sets, unitNames(sequence));
 
-  if (variant === "card") {
+  if (variant !== "list") {
     return (
       <div
         ref={setNodeRef}
         {...attributes}
         {...listeners}
         className={cn(
-          "border-portal-border w-[200px] flex-shrink-0 cursor-grab overflow-hidden rounded-lg border bg-white select-none active:cursor-grabbing",
+          "border-portal-border flex-shrink-0 cursor-grab overflow-hidden rounded-lg border bg-white select-none active:cursor-grabbing",
+          variant === "tile" ? "h-full w-full min-w-0" : "w-[200px]",
           isDragging && "opacity-30",
           isSelected && "border-portal-orange ring-portal-orange ring-1",
         )}>

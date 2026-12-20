@@ -3,8 +3,12 @@
 import type { BlockSequenceSaveData } from "@/src/components/portal/programs/useBlockActions";
 import type { LinkScope } from "@/src/services/block.service";
 import type { BlockExerciseWithDetails, UnitTypeRow } from "@hooper/db";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ScopeChoiceFooter } from "../programs/BlockExerciseMeasurementModal";
+import {
+  invalidateLibrary,
+  loadFullExerciseLibrary,
+} from "../programs/library/libraryStore";
 import { ChainIcon, CopyIcon, XIcon } from "../ui/icons";
 import { PortalButton } from "../ui/PortalButton";
 import { useToast } from "../ui/Toast";
@@ -161,11 +165,12 @@ function usePlacementSave(
   async function saveAsNew() {
     if (!support.createSequenceAction) return;
     const result = await support.createSequenceAction(toSequenceInput(draft));
-    if (result.ok)
+    if (result.ok) {
+      invalidateLibrary("sequences");
       showSuccess(
         `Saved "${draft.name.trim() || "Untitled sequence"}" to Sequences.`,
       );
-    else showError(result.error ?? "Failed to save sequence.");
+    } else showError(result.error ?? "Failed to save sequence.");
   }
 
   return { saving, commit, saveAsNew };
@@ -204,6 +209,18 @@ export function BlockSequenceModal({
   );
   const [choosingScope, setChoosingScope] = useState(false);
   const onBackdropClick = useModalDismiss(onClose);
+  // The editors only hold the exercises they've placed or paged in; the
+  // step picker browses the whole library, so load it now (once per tab).
+  // It lands in the shared store, which re-renders `support.library`.
+  useEffect(() => {
+    void (async () => {
+      try {
+        await loadFullExerciseLibrary();
+      } catch {
+        // The picker keeps what it has; reopening the modal retries.
+      }
+    })();
+  }, []);
   const { saving, commit, saveAsNew } = usePlacementSave(
     draft,
     blockExercise.sequence.sourceSequenceId,
